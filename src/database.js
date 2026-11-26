@@ -1,0 +1,327 @@
+import initSqlJs from 'sql.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const dataDir = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(__dirname, '..', 'data');
+const dbFile = path.join(dataDir, 'application.sqlite');
+
+let rawDb;
+
+function save() {
+  fs.mkdirSync(dataDir, { recursive: true });
+  const temporaryFile = `${dbFile}.${process.pid}.tmp`;
+  fs.writeFileSync(temporaryFile, Buffer.from(rawDb.export()));
+  try {
+    fs.renameSync(temporaryFile, dbFile);
+  } catch (error) {
+    fs.rmSync(temporaryFile, { force: true });
+    throw error;
+  }
+}
+
+function prepare(sql) {
+  const statement = rawDb.prepare(sql);
+  return {
+    run(...params) {
+      statement.bind(params);
+      statement.step();
+      statement.reset();
+      const result = { changes: rawDb.getRowsModified(), lastInsertRowid: null };
+      save();
+      return result;
+    },
+    get(...params) {
+      statement.bind(params);
+      if (!statement.step()) {
+        statement.reset();
+        return undefined;
+      }
+      const row = Object.fromEntries(statement.getColumnNames().map((name, index) => [name, statement.get()[index]]));
+      statement.reset();
+      return row;
+    },
+    all(...params) {
+      statement.bind(params);
+      const names = statement.getColumnNames();
+      const rows = [];
+      while (statement.step()) {
+        const values = statement.get();
+        rows.push(Object.fromEntries(names.map((name, index) => [name, values[index]])));
+      }
+      statement.reset();
+      return rows;
+    }
+  };
+}
+
+export const db = {
+  prepare,
+  exec(sql) {
+    rawDb.run(sql);
+    save();
+  }
+};
+
+export async function createDatabase() {
+  fs.mkdirSync(dataDir, { recursive: true });
+  const SQL = await initSqlJs();
+  if (fs.existsSync(dbFile)) {
+    rawDb = new SQL.Database(fs.readFileSync(dbFile));
+  } else {
+    rawDb = new SQL.Database();
+  }
+
+  rawDb.run(`
+    PRAGMA foreign_keys = ON;
+    CREATE TABLE IF NOT EXISTS migrations (
+      version INTEGER PRIMARY KEY,
+      applied_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS admins (
+      id TEXT PRIMARY KEY,
+      password_hash TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS categories (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE,
+      kind TEXT NOT NULL CHECK(kind IN ('principal','bonus')),
+      sort_order INTEGER NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS songs (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      author TEXT,
+      composer TEXT,
+      category_id TEXT NOT NULL,
+      pdf_filename TEXT NOT NULL,
+      lyrics TEXT,
+      youtube_url TEXT,
+      validation_status TEXT NOT NULL DEFAULT 'draft',
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY(category_id) REFERENCES categories(id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_songs_category ON songs(category_id);
+    CREATE INDEX IF NOT EXISTS idx_songs_title ON songs(title);
+    CREATE TABLE IF NOT EXISTS liturgical_rules (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      nature TEXT NOT NULL CHECK(nature IN ('official','local')),
+      status TEXT NOT NULL CHECK(status IN ('recommended','discouraged','incompatible')),
+      scope TEXT,
+      reason TEXT,
+      applies_from TEXT,
+      applies_to TEXT,
+      published INTEGER NOT NULL DEFAULT 0,
+      song_id TEXT,
+      category_id TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY(song_id) REFERENCES songs(id),
+      FOREIGN KEY(category_id) REFERENCES categories(id)
+    );
+    CREATE TABLE IF NOT EXISTS preparations (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      mass_date TEXT,
+      selection_json TEXT NOT NULL DEFAULT '[]',
+      revision INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_preparations_date ON preparations(mass_date);
+    CREATE TABLE IF NOT EXISTS contents (
+      key TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+  `);
+
+  const version = rawDb.exec("SELECT COUNT(*) AS count FROM migrations WHERE version = 1")[0]?.values[0]?.[0] || 0;
+  if (!version) {
+    seedCategories();
+    seedContent();
+    rawDb.run("INSERT OR IGNORE INTO migrations (version, applied_at) VALUES (1, CURRENT_TIMESTAMP)");
+  }
+  applyMigration2();
+  applyMigration3();
+  applyMigration4();
+  applyMigration5();
+  applyMigration6();
+  applyMigration7();
+  save();
+}
+
+function applyMigration2() {
+  const migration = rawDb.exec('SELECT version FROM migrations WHERE version = 2')[0]?.values[0]?.[0];
+  if (migration) return;
+
+  rawDb.run(`
+    CREATE TABLE IF NOT EXISTS celebrations (
+      id TEXT PRIMARY KEY,
+      celebration_date TEXT NOT NULL,
+      title TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK(kind IN ('feast','solemnity','exception')),
+      nature TEXT NOT NULL CHECK(nature IN ('official','local')),
+      notes TEXT,
+      published INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_celebrations_date ON celebrations(celebration_date, published);
+  `);
+
+  const ruleColumns = rawDb.exec('PRAGMA table_info(liturgical_rules)')[0]?.values.map(row => row[1]) || [];
+  if (!ruleColumns.includes('celebration_id')) {
+    rawDb.run('ALTER TABLE liturgical_rules ADD COLUMN celebration_id TEXT REFERENCES celebrations(id)');
+  }
+  if (!ruleColumns.includes('source_reference')) {
+    rawDb.run('ALTER TABLE liturgical_rules ADD COLUMN source_reference TEXT');
+  }
+
+  const preparationColumns = rawDb.exec('PRAGMA table_info(preparations)')[0]?.values.map(row => row[1]) || [];
+  if (!preparationColumns.includes('celebration_id')) {
+    rawDb.run('ALTER TABLE preparations ADD COLUMN celebration_id TEXT');
+  }
+
+  const seed = rawDb.prepare(`
+    INSERT OR IGNORE INTO liturgical_rules
+      (id, title, nature, status, scope, reason, published, category_id, source_reference, created_at, updated_at)
+    VALUES (?, ?, 'official', ?, ?, ?, 0, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+  `);
+  seed.run([
+    'official-gloria-advent', 'Gloria pendant l’Avent', 'discouraged', 'season:advent',
+    'Le Gloria n’est pas prévu dans les dimanches et féries de l’Avent ; la règle reste en brouillon jusqu’à validation de l’administrateur.',
+    'gloria', 'GIRM, n° 53 — https://www.vatican.va/roman_curia/congregations/ccdds/documents/rc_con_ccdds_doc_20030317_ordinamento-messale_en.html#53'
+  ]);
+  seed.run([
+    'official-gloria-lent', 'Gloria pendant le Carême', 'incompatible', 'season:lent',
+    'Le Gloria n’est pas prévu dans les dimanches et féries du Carême ; la règle reste en brouillon jusqu’à validation de l’administrateur.',
+    'gloria', 'GIRM, n° 53 — https://www.vatican.va/roman_curia/congregations/ccdds/documents/rc_con_ccdds_doc_20030317_ordinamento-messale_en.html#53'
+  ]);
+  seed.run([
+    'official-alleluia-lent', 'Alléluia pendant le Carême', 'incompatible', 'season:lent',
+    'L’Alléluia est omis pendant le Carême ; la règle reste en brouillon jusqu’à validation de l’administrateur.',
+    'alleluia', 'GIRM, n° 62 — https://www.vatican.va/roman_curia/congregations/ccdds/documents/rc_con_ccdds_doc_20030317_ordinamento-messale_en.html#62'
+  ]);
+  seed.free();
+  rawDb.run("INSERT INTO migrations (version, applied_at) VALUES (2, CURRENT_TIMESTAMP)");
+}
+
+function applyMigration3() {
+  const migration = rawDb.exec('SELECT version FROM migrations WHERE version = 3')[0]?.values[0]?.[0];
+  if (migration) return;
+
+  const songColumns = rawDb.exec('PRAGMA table_info(songs)')[0]?.values.map(row => row[1]) || [];
+  if (!songColumns.includes('liturgical_tags')) {
+    rawDb.run('ALTER TABLE songs ADD COLUMN liturgical_tags TEXT');
+  }
+  if (!songColumns.includes('source_metadata')) {
+    rawDb.run('ALTER TABLE songs ADD COLUMN source_metadata TEXT');
+  }
+  rawDb.run("INSERT INTO migrations (version, applied_at) VALUES (3, CURRENT_TIMESTAMP)");
+}
+
+function applyMigration4() {
+  const migration = rawDb.exec('SELECT version FROM migrations WHERE version = 4')[0]?.values[0]?.[0];
+  if (migration) return;
+
+  const songColumns = rawDb.exec('PRAGMA table_info(songs)')[0]?.values.map(row => row[1]) || [];
+  if (!songColumns.includes('audio_url')) {
+    rawDb.run('ALTER TABLE songs ADD COLUMN audio_url TEXT');
+  }
+  rawDb.run('UPDATE songs SET audio_url = youtube_url WHERE audio_url IS NULL AND youtube_url IS NOT NULL');
+  rawDb.run("INSERT INTO migrations (version, applied_at) VALUES (4, CURRENT_TIMESTAMP)");
+}
+
+function applyMigration5() {
+  const migration = rawDb.exec('SELECT version FROM migrations WHERE version = 5')[0]?.values[0]?.[0];
+  if (migration) return;
+
+  rawDb.run(`
+    CREATE TABLE IF NOT EXISTS admin_sessions (
+      session_id TEXT PRIMARY KEY,
+      session_json TEXT NOT NULL,
+      expires_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_admin_sessions_expiration ON admin_sessions(expires_at);
+    INSERT INTO migrations (version, applied_at) VALUES (5, CURRENT_TIMESTAMP);
+  `);
+}
+
+function applyMigration6() {
+  const migration = rawDb.exec('SELECT version FROM migrations WHERE version = 6')[0]?.values[0]?.[0];
+  if (migration) return;
+
+  const songColumns = rawDb.exec('PRAGMA table_info(songs)')[0]?.values.map(row => row[1]) || [];
+  if (!songColumns.includes('source_identity')) {
+    rawDb.run('ALTER TABLE songs ADD COLUMN source_identity TEXT');
+    rawDb.run('CREATE INDEX IF NOT EXISTS idx_songs_source_identity ON songs(source_identity)');
+  }
+  rawDb.run("INSERT INTO migrations (version, applied_at) VALUES (6, CURRENT_TIMESTAMP)");
+}
+
+function applyMigration7() {
+  const migration = rawDb.exec('SELECT version FROM migrations WHERE version = 7')[0]?.values[0]?.[0];
+  if (migration) return;
+
+  const update = rawDb.prepare('UPDATE songs SET source_identity = ? WHERE id = ?');
+  const songs = rawDb.exec('SELECT id, source_metadata FROM songs')[0]?.values || [];
+  for (const [id, sourceMetadata] of songs) {
+    if (!sourceMetadata) continue;
+    const metadata = JSON.parse(sourceMetadata);
+    const row = Number(metadata.row);
+    if (!metadata.workbook || !metadata.sheet || !Number.isInteger(row) ||
+        typeof metadata.sourceCategory !== 'string' || !metadata.sourceCategory) continue;
+    const identity = crypto.createHash('sha256')
+      .update(JSON.stringify([metadata.workbook, metadata.sheet, row, metadata.sourceCategory]))
+      .digest('hex');
+    update.bind([identity, id]);
+    update.step();
+    update.reset();
+  }
+  update.free();
+  rawDb.run("INSERT INTO migrations (version, applied_at) VALUES (7, CURRENT_TIMESTAMP)");
+}
+
+function seedCategories() {
+  const categories = [
+    ['chant-entree', 'Chant d’entrée', 'principal', 10],
+    ['kyrie', 'Kyrie', 'principal', 20],
+    ['gloria', 'Gloria', 'principal', 30],
+    ['psaume', 'Psaume', 'principal', 40],
+    ['alleluia', 'Alléluia', 'principal', 50],
+    ['priere-universelle', 'Prière universelle', 'principal', 60],
+    ['offertoire', 'Offertoire', 'principal', 70],
+    ['sanctus', 'Sanctus', 'principal', 80],
+    ['anamnese', 'Anamnèse', 'principal', 90],
+    ['agneau-dieu', 'Agneau de Dieu', 'principal', 100],
+    ['communion', 'Communion', 'principal', 110],
+    ['envoi', 'Envoi', 'principal', 120],
+    ['credo', 'Credo chanté', 'bonus', 130],
+    ['action-grace', 'Action de grâce', 'bonus', 140],
+    ['notre-pere', 'Notre Père chanté', 'bonus', 150],
+    ['promesse-scout', 'Promesse scoute', 'bonus', 160],
+    ['priere-scout', 'Prière scoute', 'bonus', 170]
+  ];
+  const statement = rawDb.prepare('INSERT OR IGNORE INTO categories (id, name, kind, sort_order, active) VALUES (?, ?, ?, ?, 1)');
+  for (const row of categories) statement.run(row);
+  statement.free();
+}
+
+function seedContent() {
+  const now = new Date().toISOString();
+  const guide = rawDb.prepare('INSERT OR IGNORE INTO contents (key, title, body, updated_at) VALUES (?, ?, ?, ?)');
+  guide.run(['guide', 'Guide liturgique', 'Les règles validées apparaîtront ici. Les règles en attente de validation ne sont jamais appliquées automatiquement.', now]);
+  guide.run(['pedagogie', 'Comment préparer une messe', 'Une célébration se prépare en suivant son déroulement liturgique : accueil, liturgie de la Parole, eucharistie et envoi. Ce contenu est informatif et ne modifie pas les règles de sélection.', now]);
+  guide.free();
+}

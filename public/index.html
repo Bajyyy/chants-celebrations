@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chants de messe SGDF</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <button class="menu-toggle" id="menu-toggle" aria-label="Afficher le menu">☰</button>
+    <a class="brand" href="#prepare">Chants de messe</a>
+  </header>
+  <nav class="nav" id="nav" aria-label="Navigation principale">
+    <a href="#prepare">Préparer une messe</a>
+    <a href="#library">Bibliothèque</a>
+    <a href="#saved">Préparations enregistrées</a>
+    <a href="#guide">Guide liturgique</a>
+    <a href="#pedagogy">Comment préparer une messe</a>
+    <a href="#admin" id="admin-nav">Administration</a>
+  </nav>
+  <main id="app" tabindex="-1"></main>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

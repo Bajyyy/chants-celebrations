@@ -1,0 +1,18 @@
+services:
+  chants-messe:
+    platform: linux/amd64
+    build: .
+    container_name: chants-messe
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      TZ: ${TIMEZONE:-Europe/Paris}
+      BACKUP_DIR: /app/backups
+    volumes:
+      - ./data:/app/data
+      - ./storage:/app/storage
+      - ./backups:/app/backups

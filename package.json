@@ -1,0 +1,32 @@
+{
+  "name": "application-chants-messe",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test",
+    "migrate-excel": "node scripts/import-excel.js",
+    "backup": "node scripts/backup.js",
+    "restore": "node scripts/restore.js"
+  },
+  "dependencies": {
+    "archiver": "8.0.0",
+    "bcryptjs": "3.0.3",
+    "docx": "9.5.1",
+    "exceljs": "4.4.0",
+    "express": "5.1.0",
+    "express-session": "1.18.2",
+    "multer": "2.5.0",
+    "sql.js": "1.13.0",
+    "unzipper": "0.10.14"
+  },
+  "overrides": {
+    "uuid": "11.1.1",
+    "minimatch": "11.0.1"
+  }
+}

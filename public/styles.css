@@ -1,0 +1,59 @@
+:root {
+  --green: #235a43;
+  --green-dark: #173d2e;
+  --cream: #f7f3ea;
+  --gold: #d7a12f;
+  --red: #a53a32;
+  --ink: #24312b;
+  --line: #d7ddd8;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; color: var(--ink); background: #fff; }
+.topbar { height: 64px; display: flex; align-items: center; gap: 12px; padding: 0 20px; background: var(--green); color: white; }
+.brand { color: white; font-weight: 800; text-decoration: none; font-size: 1.15rem; }
+.menu-toggle { display: none; border: 0; background: transparent; color: white; font-size: 1.5rem; }
+.nav { display: flex; gap: 4px; padding: 8px 16px; background: var(--green-dark); overflow-x: auto; }
+.nav a { color: white; text-decoration: none; padding: 9px 12px; border-radius: 6px; white-space: nowrap; }
+.nav a:hover, .nav a.active { background: rgba(255,255,255,.16); }
+main { max-width: 1180px; margin: 0 auto; padding: 24px 18px 48px; min-height: 70vh; }
+h1, h2, h3 { color: var(--green-dark); }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.card { border: 1px solid var(--line); border-radius: 10px; padding: 16px; background: white; box-shadow: 0 2px 10px rgba(20,40,30,.05); }
+.notice { border-left: 4px solid var(--gold); background: #fff8df; padding: 12px 14px; border-radius: 6px; }
+.warning { border-left: 4px solid var(--red); background: #fff0ed; padding: 12px 14px; border-radius: 6px; }
+input, select, textarea, button { font: inherit; }
+input, select, textarea { width: 100%; border: 1px solid #bdc7c0; border-radius: 6px; padding: 10px; background: white; }
+textarea { min-height: 140px; }
+.form-row { display: grid; grid-template-columns: repeat(auto-fit,minmax(220px,1fr)); gap: 12px; margin-bottom: 12px; }
+button, .button { border: 0; border-radius: 6px; padding: 10px 14px; background: var(--green); color: white; cursor: pointer; text-decoration: none; display: inline-block; }
+button.secondary { background: #e9eeeA; color: var(--green-dark); border: 1px solid var(--line); }
+button.danger { background: var(--red); }
+button:disabled { opacity: .55; cursor: not-allowed; }
+.toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 12px 0; }
+.song-list { display: grid; gap: 8px; }
+.song-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+.song-row.discouraged { opacity: .65; background: #f6f6f4; }
+.song-row.incompatible { display: none; }
+.song-row.selected-entry { opacity: .5; }
+.muted { color: #667269; }
+.tabs { display:flex; gap:8px; border-bottom:1px solid var(--line); margin-bottom:16px; }
+.tabs button { border-radius: 6px 6px 0 0; background: transparent; color: var(--green-dark); }
+.tabs button.active { background: var(--green); color:white; }
+.summary-list { list-style: none; padding: 0; }
+.summary-item { display:grid; grid-template-columns: 32px 1fr auto; gap:8px; align-items:center; border:1px solid var(--line); border-radius:8px; padding:10px; margin:8px 0; background:white; }
+.summary-item.dragging { opacity:.4; }
+iframe { width:100%; height:70vh; border:1px solid var(--line); border-radius:8px; }
+.youtube { aspect-ratio:16/9; width:100%; max-width:720px; border:0; }
+.table { width:100%; border-collapse:collapse; }
+.table th,.table td { text-align:left; border-bottom:1px solid var(--line); padding:9px; vertical-align:top; }
+#toast { position:fixed; right:16px; bottom:16px; max-width:380px; background:var(--ink); color:white; padding:12px 16px; border-radius:8px; display:none; z-index:20; }
+#toast.show { display:block; }
+.empty { text-align:center; padding:40px 16px; color:#667269; }
+@media (max-width: 760px) {
+  .menu-toggle { display:block; }
+  .nav { display:none; flex-direction:column; position:absolute; z-index:10; left:0; right:0; top:64px; }
+  .nav.open { display:flex; }
+  main { padding:16px 12px 36px; }
+  .summary-item { grid-template-columns:28px 1fr auto; }
+  .table { display:block; overflow-x:auto; }
+}
