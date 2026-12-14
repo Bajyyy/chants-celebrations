@@ -112,6 +112,17 @@ test('admin peut valider une proposition et relancer explicitement des recherche
     staleDraft.set('lyrics_from_search', 'true');
     assert.equal((await request(`/api/songs/${song.id}`, { method: 'PATCH', body: staleDraft })).status, 409);
 
+    const changeSource = new FormData();
+    changeSource.set('lyrics_source_url', 'https://chantsdemesse.fr/chants/fiche-corrigee');
+    const changedSource = await request(`/api/songs/${song.id}`, { method: 'PATCH', body: changeSource });
+    assert.equal(changedSource.status, 200);
+    const updatedSong = await changedSource.json();
+    assert.equal(updatedSong.lyrics, candidate.lyrics);
+    assert.equal(updatedSong.lyrics_source_url, 'https://chantsdemesse.fr/chants/fiche-corrigee');
+
+    changeSource.set('lyrics_source_url', 'ftp://example.org/paroles');
+    assert.equal((await request(`/api/songs/${song.id}`, { method: 'PATCH', body: changeSource })).status, 400);
+
     db.prepare(`
       UPDATE lyrics_lookup_tasks
       SET state='done', result_status='awaiting-review', candidate_json=?, updated_at=?

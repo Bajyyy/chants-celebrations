@@ -15,7 +15,7 @@ const liturgicalTagOptions = [
   { id: 'christmas', label: 'Noël et Épiphanie', color: 'christmas' },
   { id: 'easter', label: 'Temps pascal', color: 'easter' },
   { id: 'passion-pentecost', label: 'Passion, Semaine sainte et Pentecôte', color: 'passion' },
-  { id: 'ordinary', label: 'Temps ordinaire', color: 'ordinary' },
+  { id: 'ordinary', label: 'Ordinaire', color: 'ordinary' },
   { id: 'marian', label: 'Fêtes mariales', color: 'marian' }
 ];
 
@@ -443,7 +443,7 @@ function categoryCard(category) {
     ? `<p class="${categoryStatus === 'incompatible' || categoryStatus === 'discouraged' ? 'warning' : 'notice'} category-note">${escapeHtml(ruleNoticeText)}</p>`
     : '';
   const multiple = category.id === 'chants-scouts';
-  const songRows = songs.length ? songs.map(song => {
+  const songCards = songs.length ? songs.map(song => {
     const entryId = state.selection.find(item => item.category_id === 'chant-entree')?.song_id;
     const entrySong = state.categoryEvaluation.flatMap(item => item.songs).find(item => item.id === entryId);
     const alreadyEntry = category.id === 'envoi' && entrySong &&
@@ -451,7 +451,7 @@ function categoryCard(category) {
     const selectedHere = selected.some(item => item.song_id === song.id);
     const discouraged = song.decision.status === 'discouraged';
     const buttonText = alreadyEntry ? 'Déjà sélectionné' : selectedHere ? 'Sélectionné' : multiple ? 'Ajouter' : 'Choisir';
-    return `<article class="song-row ${alreadyEntry ? 'selected-entry' : ''} ${discouraged ? 'discouraged' : ''}">
+    return `<article class="song-card preparation-song ${alreadyEntry ? 'selected-entry' : ''} ${discouraged ? 'discouraged' : ''}">
       <div class="song-main">
         <a class="song-title" href="#song/${encodeURIComponent(song.id)}">${escapeHtml(song.title)}</a>
         <div class="song-byline">${escapeHtml(song.author || 'Auteur non renseigné')}</div>
@@ -472,7 +472,7 @@ function categoryCard(category) {
   return `<section class="card category-card" data-category="${escapeHtml(category.id)}">
     <details>
       <summary><span class="category-name">${escapeHtml(displayName)}</span><span class="category-status ${categoryStatus}">${statusText}</span></summary>
-      <div class="category-content">${songRows}</div>
+      <div class="category-content${songs.length ? ' song-grid' : ''}">${songCards}</div>
     </details>
     ${ruleNotice}
     ${selected.length ? `<div class="category-selected">
@@ -728,7 +728,7 @@ async function libraryPage() {
       const optionalSongs = songs.filter(song => song.category_kind !== 'principal')
         .sort((a, b) => a.category_name.localeCompare(b.category_name, 'fr', { sensitivity: 'base' }) ||
           a.title.localeCompare(b.title, 'fr', { sensitivity: 'base' }));
-      const renderGroup = (title, items) => items.length ? `<section class="library-group"><h2>${title}</h2><div class="song-grid">${items.map(song => `<article class="library-row">
+      const renderGroup = (title, items) => items.length ? `<section class="library-group"><h2>${title}</h2><div class="song-grid">${items.map(song => `<article class="song-card">
         <div class="song-main">
           <a class="song-title" href="#song/${encodeURIComponent(song.id)}">${escapeHtml(song.title)}</a>
           <div class="song-byline">${escapeHtml(song.category_name)}${song.author ? ` · ${escapeHtml(song.author)}` : ''}</div>
@@ -792,13 +792,13 @@ function safeHttpUrl(value) {
 
 function youtubeEmbed(url) {
   try {
-    const parsed = new URL(url);
+    const parsed = new URL(safeHttpUrl(url));
     const host = parsed.hostname.toLowerCase();
     if (!['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be', 'www.youtu.be'].includes(host)) return '';
     let videoId = parsed.searchParams.get('v');
     if (!videoId && ['youtu.be', 'www.youtu.be'].includes(host)) videoId = parsed.pathname.slice(1);
-    if (!videoId) videoId = parsed.pathname.match(/^\/(?:embed|shorts)\/([^/]+)/)?.[1] || null;
-    return videoId ? `https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}` : '';
+    if (!videoId) videoId = parsed.pathname.match(/^\/(?:embed|shorts|live)\/([^/]+)/)?.[1] || '';
+    return /^[A-Za-z0-9_-]{11}$/.test(videoId) ? `https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}` : '';
   } catch { return ''; }
 }
 
@@ -875,15 +875,7 @@ async function openResourceModal(songId, type) {
 }
 
 function liturgicalTagsMarkup(value) {
-  const seasonLabels = new Map([
-    ['advent', { label: 'Avent', season: 'advent' }],
-    ['christmas', { label: 'Noël et Épiphanie', season: 'christmas' }],
-    ['lent', { label: 'Carême', season: 'lent' }],
-    ['easter', { label: 'Temps pascal', season: 'easter' }],
-    ['passion-pentecost', { label: 'Passion, Semaine sainte et Pentecôte', season: 'passion' }],
-    ['ordinary', { label: 'Temps ordinaire', season: 'ordinary' }],
-    ['marian', { label: 'Fêtes mariales', season: 'marian' }]
-  ]);
+  const seasonLabels = new Map(liturgicalTagOptions.map(option => [option.id, option]));
   let tags = [];
   if (Array.isArray(value)) tags = value;
   else if (typeof value === 'string') {
@@ -897,7 +889,7 @@ function liturgicalTagsMarkup(value) {
   const normalized = [...new Set(tags.map(tag => String(tag).trim()))]
     .map(tag => seasonLabels.get(tag)).filter(Boolean);
   if (!normalized.length) return '<div class="liturgical-tags"><span class="muted">Association liturgique non renseignée</span></div>';
-  return `<div class="liturgical-tags">${normalized.map(tag => `<span class="liturgical-tag" data-season="${tag.season}">${tag.label}</span>`).join('')}</div>`;
+  return `<div class="liturgical-tags">${normalized.map(tag => `<span class="liturgical-tag" data-season="${tag.color}">${tag.label}</span>`).join('')}</div>`;
 }
 
 async function savedPage() {
@@ -960,7 +952,7 @@ async function guidePage() {
     const omitted = item.omittedCategories.length
       ? `<p><strong>Catégories omises :</strong> ${item.omittedCategories.map(name => escapeHtml(name === 'gloria' ? 'Gloria' : name === 'alleluia' ? 'Alléluia' : name)).join(', ')}</p>`
       : '<p><strong>Catégories omises :</strong> aucune.</p>';
-    return `<article class="card guide-card"><span class="liturgical-tag" data-season="${escapeHtml(key)}">${escapeHtml(item.title)}</span><h2>${escapeHtml(item.title)}</h2><p>${escapeHtml(item.description)}</p>${omitted}<p><strong>Privilégier :</strong> ${item.prefer.map(escapeHtml).join(', ')}.</p>${item.avoid.length ? `<p><strong>Éviter :</strong> ${item.avoid.map(escapeHtml).join(', ')}.</p>` : ''}</article>`;
+    return `<article class="card guide-card"><span class="liturgical-tag" data-season="${escapeHtml(key)}">${escapeHtml(liturgicalTagOptions.find(tag => tag.id === key)?.label || item.title)}</span><h2>${escapeHtml(item.title)}</h2><p>${escapeHtml(item.description)}</p>${omitted}<p><strong>Privilégier :</strong> ${item.prefer.map(escapeHtml).join(', ')}.</p>${item.avoid.length ? `<p><strong>Éviter :</strong> ${item.avoid.map(escapeHtml).join(', ')}.</p>` : ''}</article>`;
   }).join('');
   const celebrations = Object.entries(content.celebrations).map(([, item]) => `<article class="card guide-card"><h2>${escapeHtml(item.title)}</h2><p>${escapeHtml(item.description)}</p>${item.omittedCategories.length ? `<p><strong>Catégories omises :</strong> ${item.omittedCategories.map(name => escapeHtml(name === 'gloria' ? 'Gloria' : 'Alléluia')).join(', ')}</p>` : ''}<p><strong>Privilégier :</strong> ${item.prefer.map(escapeHtml).join(', ')}.</p>${item.avoid?.length ? `<p><strong>Éviter :</strong> ${item.avoid.map(escapeHtml).join(', ')}.</p>` : ''}</article>`).join('');
   app.innerHTML = `
@@ -973,7 +965,7 @@ async function guidePage() {
 
 async function pedagogyPage() {
   const content = await api('/api/liturgy/content');
-  const cards = Object.entries(content.seasons).map(([key, item]) => `<article class="card guide-card"><span class="liturgical-tag" data-season="${escapeHtml(key)}">${escapeHtml(item.title)}</span><h2>${escapeHtml(item.title)}</h2><p>${escapeHtml(item.description)}</p><p><strong>Privilégier :</strong> ${item.prefer.map(escapeHtml).join(', ')}.</p>${item.avoid.length ? `<p><strong>Éviter :</strong> ${item.avoid.map(escapeHtml).join(', ')}.</p>` : ''}</article>`).join('');
+  const cards = Object.entries(content.seasons).map(([key, item]) => `<article class="card guide-card"><span class="liturgical-tag" data-season="${escapeHtml(key)}">${escapeHtml(liturgicalTagOptions.find(tag => tag.id === key)?.label || item.title)}</span><h2>${escapeHtml(item.title)}</h2><p>${escapeHtml(item.description)}</p><p><strong>Privilégier :</strong> ${item.prefer.map(escapeHtml).join(', ')}.</p>${item.avoid.length ? `<p><strong>Éviter :</strong> ${item.avoid.map(escapeHtml).join(', ')}.</p>` : ''}</article>`).join('');
   app.innerHTML = `<div class="page-heading"><h1>Comment préparer une messe</h1><p class="page-intro">Une méthode simple pour choisir les chants à partir de la date et du contexte liturgique.</p></div>
     <article class="card page-note"><ol class="steps-list"><li>Choisir la date de la messe.</li><li>Lire le temps liturgique et la fête affichés automatiquement.</li><li>Choisir les chants requis, puis les chants facultatifs utiles.</li><li>Vérifier les catégories omises et conserver les sélections avant l’enregistrement ou l’export.</li></ol></article>
     <div class="section-heading"><h2>Les temps liturgiques</h2></div>
@@ -988,6 +980,14 @@ function gestePage() {
       <section class="card empty-content"><h2>Comment le préparer ?</h2></section>
       <section class="card empty-content"><h2>Exemples et gestes précédents</h2></section>
     </div>`;
+}
+
+function resourceStatus(available, presentLabel, missingLabel) {
+  const label = available ? presentLabel : missingLabel;
+  return `<span class="resource-status ${available ? 'available' : 'missing'}" title="${escapeHtml(label)}">
+    <span aria-hidden="true">${available ? '✓' : '×'}</span>
+    <span class="visually-hidden">${escapeHtml(label)}</span>
+  </span>`;
 }
 
 async function adminPage() {
@@ -1038,18 +1038,25 @@ async function adminPage() {
     <section class="card admin-section" id="admin-library">
       <div class="section-heading"><h2>Bibliothèque de chants</h2></div>
       <p class="muted">Les chants sans partition restent conservés et peuvent être complétés ici ; ils restent visibles dans la bibliothèque et la sélection avec un accès PDF indisponible.</p>
-      <form id="song-form" class="admin-form">
+      <form id="song-form" class="admin-form" novalidate>
         <h3 id="song-form-title">Ajouter un chant</h3><input type="hidden" name="editing_id">
         <div class="form-row"><label>Titre (obligatoire)<input name="title" maxlength="200" required autocomplete="off"></label><label>Catégorie (obligatoire)<select name="category_id" required><option value="">Sélectionner une catégorie</option>${activeCategories.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('')}</select></label></div>
         <div class="toolbar"><button type="button" class="secondary" id="search-song-reference">${icon('search')} Rechercher auteur, vidéo et paroles</button></div>
         <div id="song-reference-results" aria-live="polite"></div>
-        <div class="form-row"><label>Auteur<input name="author" maxlength="200"></label><label>Référence SECLI<input name="secli_reference" maxlength="40"></label></div>
-        <div class="form-row"><label>Lien audio ou YouTube<input name="audio_url" type="url"></label><label><span id="pdf-label">Partition PDF (obligatoire)</span><input name="pdf" type="file" accept="application/pdf,.pdf" required></label></div>
-        <p id="current-pdf" hidden></p>
+        <input type="hidden" name="secli_reference">
+        <div class="form-row">
+          <label>Auteur<input name="author" maxlength="200"></label>
+          <label>Lien audio ou YouTube<input name="audio_url" type="url"></label>
+        </div>
+        <div class="partition-field">
+          <p id="current-pdf" hidden></p>
+          <label><span id="pdf-label">Partition PDF (obligatoire)</span><input name="pdf" type="file" accept="application/pdf,.pdf" required></label>
+        </div>
         <label>Paroles<textarea name="lyrics"></textarea></label>
-        <input type="hidden" name="lyrics_source_url">
+        <label>Source des paroles<input name="lyrics_source_url" type="url" maxlength="2048"></label>
         <fieldset class="liturgical-tag-fieldset"><legend>Temps liturgiques associés <span class="muted">(facultatif, selon les données vérifiées)</span></legend><div class="tag-choice-list">${liturgicalTagCheckboxes()}</div></fieldset>
-        <div class="toolbar"><button id="save-song" type="submit" disabled>Ajouter le chant à la bibliothèque</button><button id="cancel-song-edit" class="secondary" type="button" hidden>Annuler la modification</button></div>
+        <p id="song-form-errors" class="warning" role="alert" hidden></p>
+        <div class="toolbar"><button id="save-song" type="submit">Ajouter le chant à la bibliothèque</button><button id="cancel-song-edit" class="secondary" type="button" hidden>Annuler la modification</button></div>
       </form>
       <label class="admin-song-search">Rechercher un chant administrable<input id="admin-song-search" type="search" placeholder="Titre, auteur ou catégorie"></label>
       <p id="song-admin-count" class="result-count" aria-live="polite"></p>
@@ -1130,9 +1137,12 @@ async function adminPage() {
   }));
   showAdminSection(adminSection);
   document.querySelector('#song-admin-list').innerHTML = songs.length
-    ? `<div class="table-wrap"><table class="table"><thead><tr><th>Chant</th><th>Catégorie</th><th>Partition</th><th>Statut</th><th>Actions</th></tr></thead><tbody>${songs.map(song => `<tr data-song-search="${escapeHtml([song.title, song.author, song.category_name].filter(Boolean).join(' '))}">
+    ? `<div class="table-wrap"><table class="table"><thead><tr><th>Chant</th><th>Catégorie</th><th>Partition</th><th>Lien YouTube</th><th>Paroles</th><th>Statut</th><th>Actions</th></tr></thead><tbody>${songs.map(song => `<tr data-song-search="${escapeHtml([song.title, song.author, song.category_name].filter(Boolean).join(' '))}">
       <td>${escapeHtml(song.title)}<br><span class="muted">${escapeHtml(song.author || 'Auteur non renseigné')}</span></td>
-      <td>${escapeHtml(song.category_name)}</td><td>${song.has_partition ? 'Présente' : 'Absente ou illisible — à compléter'}</td>
+      <td>${escapeHtml(song.category_name)}</td>
+      <td>${resourceStatus(song.has_partition, song.has_local_partition ? 'PDF local disponible' : 'Lien de partition externe renseigné', 'Partition absente ou illisible')}</td>
+      <td>${resourceStatus(youtubeEmbed(song.youtube_url) || youtubeEmbed(song.audio_url), 'Lien YouTube renseigné', 'Lien YouTube absent')}</td>
+      <td>${resourceStatus(song.lyrics?.trim(), 'Paroles présentes', 'Paroles absentes')}</td>
       <td>${song.active ? 'Actif' : 'Désactivé'} — ${escapeHtml(song.validation_status || 'draft')}</td>
       <td><div class="toolbar"><button class="secondary" data-edit-song="${escapeHtml(song.id)}">Modifier</button> <button class="secondary" data-toggle-song="${escapeHtml(song.id)}">${song.active ? 'Désactiver' : 'Réactiver'}</button> <button class="danger" data-delete-song="${escapeHtml(song.id)}">Supprimer</button></div></td>
     </tr>`).join('')}</tbody></table></div>`
@@ -1177,34 +1187,66 @@ async function adminPage() {
     } catch (error) { toast(error.data?.error || 'Modification impossible.'); }
     finally { button.disabled = false; }
   }));
-  document.querySelector('#song-form').addEventListener('submit', async event => {
+  const songForm = document.querySelector('#song-form');
+  const songErrors = document.querySelector('#song-form-errors');
+  const songFields = [
+    [songForm.elements.title, 'Saisissez un titre.'],
+    [songForm.elements.category_id, 'Choisissez une catégorie.'],
+    [songForm.elements.pdf, 'Ajoutez une partition PDF.'],
+    [songForm.elements.audio_url, 'Saisissez une adresse complète pour le lien audio ou YouTube.'],
+    [songForm.elements.lyrics_source_url, 'Saisissez une adresse complète pour la source des paroles.']
+  ];
+  const validSongField = field => field.validity.valid && (field.name !== 'title' || Boolean(field.value.trim()));
+  const showSongErrors = fields => {
+    songErrors.textContent = fields.map(([, message]) => message).join(' ');
+    songErrors.hidden = fields.length === 0;
+  };
+  songForm.addEventListener('input', event => {
+    if (event.target.name === 'lyrics' && !event.target.value.trim()) {
+      songForm.elements.lyrics_source_url.value = '';
+      delete songForm.dataset.lyricsFromSearch;
+    }
+  });
+  const clearSongError = ({ target }) => {
+    if (!target.matches('[aria-invalid]') || !validSongField(target)) return;
+    target.removeAttribute('aria-invalid');
+    target.removeAttribute('aria-describedby');
+    showSongErrors(songFields.filter(([field]) => field.hasAttribute('aria-invalid')));
+  };
+  songForm.addEventListener('input', clearSongError);
+  songForm.addEventListener('change', clearSongError);
+  songForm.addEventListener('submit', async event => {
     event.preventDefault();
-    const form = event.currentTarget;
-    const songId = form.elements.editing_id.value;
-    if (!songId) {
-      const missing = [];
-      if (!form.elements.title.value.trim()) missing.push('titre');
-      if (!form.elements.category_id.value) missing.push('catégorie');
-      if (!form.elements.pdf.files.length) missing.push('partition PDF');
-      form.querySelectorAll('[aria-invalid]').forEach(node => node.removeAttribute('aria-invalid'));
-      if (missing.length) {
-        if (!form.elements.title.value.trim()) form.elements.title.setAttribute('aria-invalid', 'true');
-        if (!form.elements.category_id.value) form.elements.category_id.setAttribute('aria-invalid', 'true');
-        if (!form.elements.pdf.files.length) form.elements.pdf.setAttribute('aria-invalid', 'true');
-        toast(`Impossible d’ajouter ce chant : le titre, la catégorie et la partition PDF sont obligatoires. Champs manquants : ${missing.join(', ')}.`);
-        form.querySelector('[aria-invalid="true"]')?.focus();
-        return;
+    const songId = songForm.elements.editing_id.value;
+    const invalid = songFields.filter(([field]) => !validSongField(field));
+    for (const [field] of songFields) {
+      if (validSongField(field)) {
+        field.removeAttribute('aria-invalid');
+        field.removeAttribute('aria-describedby');
+      } else {
+        field.setAttribute('aria-invalid', 'true');
+        field.setAttribute('aria-describedby', 'song-form-errors');
       }
     }
-    const data = new FormData(form);
-    if (form.dataset.lyricsFromSearch) data.set('lyrics_from_search', 'true');
-    const original = songs.find(item => item.id === songId);
-    if (original && form.elements.lyrics.value === (original.lyrics || '')) {
-      data.delete('lyrics');
-      data.delete('lyrics_source_url');
+    showSongErrors(invalid);
+    if (invalid.length) {
+      invalid[0][0].focus();
+      return;
     }
-    data.set('liturgical_tags', JSON.stringify([...form.querySelectorAll('[data-liturgical-tag]:checked')].map(input => input.dataset.liturgicalTag)));
-    if (!form.elements.pdf.files.length) data.delete('pdf');
+
+    const data = new FormData(songForm);
+    data.delete('secli_reference');
+    const original = songs.find(item => item.id === songId);
+    if (original && songForm.elements.lyrics.value === (original.lyrics || '')) {
+      data.delete('lyrics');
+      if (songForm.elements.lyrics_source_url.value === (original.lyrics_source_url || '')) data.delete('lyrics_source_url');
+    } else if (songForm.dataset.lyricsFromSearch) {
+      data.set('lyrics_from_search', 'true');
+    }
+    data.set('liturgical_tags', JSON.stringify([...songForm.querySelectorAll('[data-liturgical-tag]:checked')].map(input => input.dataset.liturgicalTag)));
+    if (!songForm.elements.pdf.files.length) data.delete('pdf');
+    const submit = document.querySelector('#save-song');
+    submit.disabled = true;
     try {
       await api(songId ? `/api/songs/${songId}` : '/api/songs', {
         method: songId ? 'PATCH' : 'POST',
@@ -1212,27 +1254,12 @@ async function adminPage() {
       });
       toast(songId ? 'Chant modifié.' : 'Chant ajouté.');
       await adminPage();
-    } catch (error) { toast(error.data?.error || 'Enregistrement du chant impossible.'); }
-  });
-  const updateSongSubmitState = () => {
-    const form = document.querySelector('#song-form');
-    const editing = Boolean(form.elements.editing_id.value);
-    if (editing) {
-      document.querySelector('#save-song').disabled = !form.elements.title.value.trim() || !form.elements.category_id.value;
-      return;
+    } catch (error) {
+      toast(error.data?.error || 'Enregistrement du chant impossible.');
+    } finally {
+      submit.disabled = false;
     }
-    document.querySelector('#save-song').disabled =
-      !form.elements.title.value.trim() ||
-      !form.elements.category_id.value ||
-      !form.elements.pdf.files.length;
-  };
-  document.querySelector('#song-form').elements.title.addEventListener('input', updateSongSubmitState);
-  document.querySelector('#song-form').elements.lyrics.addEventListener('input', event => {
-    if (!event.target.value.trim()) event.target.form.elements.lyrics_source_url.value = '';
   });
-  document.querySelector('#song-form').elements.category_id.addEventListener('change', updateSongSubmitState);
-  document.querySelector('#song-form').elements.pdf.addEventListener('change', updateSongSubmitState);
-  updateSongSubmitState();
   document.querySelector('#cancel-song-edit').addEventListener('click', () => adminPage());
   document.querySelector('#search-song-reference').addEventListener('click', async event => {
     const searchButton = event.currentTarget;
@@ -1240,6 +1267,7 @@ async function adminPage() {
     const title = form.elements.title.value.trim();
     const author = form.elements.author.value.trim();
     const secliReference = form.elements.secli_reference.value.trim();
+    const editingId = form.elements.editing_id.value;
     const results = document.querySelector('#song-reference-results');
     if (title.length < 2) {
       results.innerHTML = '<p class="warning">Saisissez un titre avant de lancer la recherche.</p>';
@@ -1250,6 +1278,7 @@ async function adminPage() {
     results.innerHTML = '<p class="muted">Recherche des informations et des paroles…</p>';
     try {
       const payload = await api(`/api/admin/song-reference-search?title=${encodeURIComponent(title)}&author=${encodeURIComponent(author)}&secli_reference=${encodeURIComponent(secliReference)}`);
+      if (form.elements.editing_id.value !== editingId) return;
       if (form.elements.title.value.trim() !== title || form.elements.author.value.trim() !== author ||
           form.elements.secli_reference.value.trim() !== secliReference) {
         results.textContent = 'Les critères ont changé. Relancez la recherche.';
@@ -1266,16 +1295,13 @@ async function adminPage() {
       const providerWarning = (payload.providerErrors || []).map(error => escapeHtml(error.provider)).join(', ');
       const candidates = matches.map((item, index) => {
         const source = safeHttpUrl(item.sourceUrl);
-        const video = safeHttpUrl(item.youtubeUrl);
+        const video = youtubeEmbed(item.youtubeUrl);
         return `<li><strong>${escapeHtml(item.title)}</strong><br>
           <span class="muted">${escapeHtml(item.author || 'Auteur non identifié')} · ${escapeHtml(item.source)} · ${escapeHtml(item.reason)}</span>
           ${item.lyrics ? `<details><summary>Lire les paroles proposées</summary><pre>${escapeHtml(item.lyrics)}</pre></details>` : ''}
           <div class="toolbar">
             ${source ? `<a href="${escapeHtml(source)}" target="_blank" rel="noopener noreferrer">Ouvrir la source</a>` : ''}
-            ${item.author || item.secliReference ? `<button type="button" class="secondary" data-apply-reference="${index}">Utiliser l’auteur et la référence</button>` : ''}
-            ${item.lyrics && source && !form.elements.lyrics.value.trim() ? `<button type="button" class="secondary" data-apply-lyrics="${index}">Utiliser ces paroles</button>` : ''}
-            ${video ? `<a href="${escapeHtml(video)}" target="_blank" rel="noopener noreferrer">Écouter sur YouTube</a>
-              <button type="button" class="secondary" data-apply-match-video="${index}">Utiliser cette vidéo</button>` : ''}
+            ${item.author || source || video ? `<button type="button" class="secondary" data-apply-reference="${index}">Ajouter ces informations</button>` : ''}
           </div>
         </li>`;
       }).join('');
@@ -1299,28 +1325,30 @@ async function adminPage() {
           feedback.textContent = 'Le titre a changé. Relancez la recherche.';
           return;
         }
-        const { applyReference, applyLyrics, applyVideo, applyMatchVideo } = button.dataset;
+        const { applyReference, applyVideo } = button.dataset;
         if (applyReference !== undefined) {
           const item = matches[Number(applyReference)];
+          const source = safeHttpUrl(item.sourceUrl);
           if (item.author) form.elements.author.value = item.author;
-          if (item.secliReference) form.elements.secli_reference.value = item.secliReference;
-        }
-        if (applyLyrics !== undefined) {
-          if (form.elements.lyrics.value.trim()) {
-            feedback.textContent = 'Les paroles déjà saisies sont conservées.';
+          if (youtubeEmbed(item.youtubeUrl)) form.elements.audio_url.value = item.youtubeUrl;
+          if (item.lyrics && source && !form.elements.lyrics.value.trim()) {
+            form.elements.lyrics.value = item.lyrics;
+            form.elements.lyrics_source_url.value = source;
+            form.dataset.lyricsFromSearch = 'true';
+          } else if (item.lyrics && form.elements.lyrics.value.trim()) {
+            feedback.textContent = 'Les paroles déjà saisies sont conservées. Enregistrez le chant pour appliquer les autres informations.';
             return;
+          } else if (source && !form.elements.lyrics_source_url.value.trim()) {
+            form.elements.lyrics_source_url.value = source;
           }
-          const item = matches[Number(applyLyrics)];
-          form.elements.lyrics.value = item.lyrics;
-          form.elements.lyrics_source_url.value = item.sourceUrl;
-          form.dataset.lyricsFromSearch = 'true';
         }
         if (applyVideo !== undefined) form.elements.audio_url.value = videos[Number(applyVideo)].url;
-        if (applyMatchVideo !== undefined) form.elements.audio_url.value = matches[Number(applyMatchVideo)].youtubeUrl;
         feedback.textContent = 'Formulaire mis à jour. Enregistrez pour appliquer la modification.';
       };
     } catch (error) {
-      results.innerHTML = `<p class="warning">${escapeHtml(error.data?.error || 'Recherche indisponible. Vous pouvez saisir les informations manuellement.')}</p>`;
+      if (form.elements.editing_id.value === editingId) {
+        results.innerHTML = `<p class="warning">${escapeHtml(error.data?.error || 'Recherche indisponible. Vous pouvez saisir les informations manuellement.')}</p>`;
+      }
     } finally {
       searchButton.disabled = false;
     }
@@ -1344,7 +1372,7 @@ async function adminPage() {
     form.elements.audio_url.value = song.audio_url || song.youtube_url || '';
     form.elements.lyrics.value = song.lyrics || '';
     delete form.dataset.lyricsFromSearch;
-    form.elements.lyrics_source_url.value = '';
+    form.elements.lyrics_source_url.value = song.lyrics_source_url || '';
     form.elements.pdf.value = '';
     document.querySelector('#song-reference-results').replaceChildren();
     const selectedTags = new Set(getLiturgicalTagIds(song.liturgical_tags));
@@ -1364,7 +1392,11 @@ async function adminPage() {
     document.querySelector('#song-form-title').textContent = `Modifier : ${song.title}`;
     document.querySelector('#save-song').textContent = 'Enregistrer les modifications';
     document.querySelector('#cancel-song-edit').hidden = false;
-    updateSongSubmitState();
+    for (const [field] of songFields) {
+      field.removeAttribute('aria-invalid');
+      field.removeAttribute('aria-describedby');
+    }
+    showSongErrors([]);
     form.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }));
   document.querySelectorAll('[data-toggle-song]').forEach(button => button.addEventListener('click', async () => {

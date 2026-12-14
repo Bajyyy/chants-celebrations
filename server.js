@@ -733,16 +733,17 @@ app.get('/api/songs/:id', (req, res) => {
 
 function songLyrics(body, existing = {}) {
   const submitted = typeof body?.lyrics === 'string';
-  if (!submitted) return null;
-  const text = body.lyrics.slice(0, 100000).replace(/\r\n?/g, '\n').trim();
-  if (text === String(existing.lyrics || '').replace(/\r\n?/g, '\n').trim()) {
-    return null;
-  }
-  const rawSource = String(body.lyrics_source_url || '').trim();
+  const sourceSubmitted = typeof body?.lyrics_source_url === 'string';
+  if (!submitted && !sourceSubmitted) return null;
+  const previous = String(existing.lyrics || '').replace(/\r\n?/g, '\n').trim();
+  const text = submitted ? body.lyrics.slice(0, 100000).replace(/\r\n?/g, '\n').trim() : previous;
+  const rawSource = sourceSubmitted ? body.lyrics_source_url.trim() : '';
   const source = rawSource ? parseAudioLink(rawSource)?.audioUrl || null : null;
-  if (text && rawSource && !source) return { invalid: true };
+  if (rawSource && !source) return { invalid: true };
+  if (text === previous && (!text || !sourceSubmitted || source === (existing.lyrics_source_url || null))) return null;
+
   return {
-    text: text || null,
+    text: (text === previous ? existing.lyrics : text) || null,
     origin: text ? (source ? 'reviewed' : 'manual') : null,
     source: text ? source : null,
     status: text ? 'filled' : 'missing'
