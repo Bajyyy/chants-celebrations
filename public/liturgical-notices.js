@@ -37,8 +37,8 @@ export function summarizeIncompatibilities(categories, context) {
     if (category.decision?.incompatible) {
       const phrase = liturgicalContextPhrase(context, category.decision);
       const message = category.id === 'gloria'
-        ? `Gloria écarté ${phrase}.`
-        : `Pas de « ${category.name} » pendant ce temps ${phrase}.`;
+        ? `Pas de Gloria ${phrase}.`
+        : `Pas d' « ${category.name} » pendant ce temps ${phrase}.`;
       return [{ categoryId: category.id, message }];
     }
 

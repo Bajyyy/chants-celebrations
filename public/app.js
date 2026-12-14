@@ -292,15 +292,14 @@ async function preparePage(name, preserveState = false) {
       <div class="section-heading"><h2>${escapeHtml(state.context.time || 'Contexte indéterminé')}</h2>
         ${readingsUrl ? `<a class="aelf-link" href="${escapeHtml(readingsUrl)}" target="_blank" rel="noopener noreferrer">Textes du jour sur l’AELF ${icon('pedagogy')}</a>` : ''}
       </div>
-      <p><strong>${escapeHtml(state.context.dateType || 'Célébration à confirmer')}</strong> — Année liturgique ${escapeHtml(state.context.liturgicalYear || 'indéterminée')}</p>
-      <p>${escapeHtml(state.context.summary)}</p>
+      <p><strong>${escapeHtml(state.context.summary)}</strong></p>
       ${state.context.description ? `<p>${escapeHtml(state.context.description)}</p>` : ''}
       ${state.context.preferredOrientations?.length ? `<p><strong>Privilégier :</strong> ${state.context.preferredOrientations.map(escapeHtml).join(', ')}.</p>` : ''}
       ${state.context.avoidedOrientations?.length ? `<p><strong>Éviter :</strong> ${state.context.avoidedOrientations.map(escapeHtml).join(', ')}.</p>` : ''}
       ${state.context.celebrationGuidance ? `<p class="${state.context.isMass === false ? 'warning' : 'notice'}">${escapeHtml(state.context.celebrationGuidance)}</p>` : ''}
       ${state.context.isMass === false ? '<p class="warning"><strong>Cette page prépare des messes.</strong> Le Vendredi saint suit un rite distinct ; vérifiez les chants selon le rituel de la Passion.</p>' : ''}
       ${state.context.uncertain && state.context.boundaryUncertain ? `<div class="warning"><strong>Contexte liturgique à confirmer.</strong>${state.context.uncertaintyReasons.map(reason => `<br>${escapeHtml(reason)}`).join('')}</div>` : ''}
-      ${incompatibilities.length ? `<div class="warning"><strong>Incompatibilités écartées :</strong><ul>${incompatibilities.map(item => `<li>${escapeHtml(item.message)}</li>`).join('')}</ul></div>` : ''}
+      ${incompatibilities.length ? `<div class="warning"><strong>Spécifité du temps :</strong><ul>${incompatibilities.map(item => `<li>${escapeHtml(item.message)}</li>`).join('')}</ul></div>` : ''}
     </section>
     <div id="save-conflict"></div>
     <section aria-labelledby="principal-heading"><div class="section-heading"><h2 id="principal-heading">Chants requis</h2></div>
@@ -1145,13 +1144,8 @@ async function adminPage() {
     try {
       const payload = await api(`/api/admin/song-reference-search?title=${encodeURIComponent(title)}&author=${encodeURIComponent(author)}&secli_reference=${encodeURIComponent(secliReference)}`);
       const matches = payload.matches || [];
-      const providerWarnings = [
-        ...(payload.providerErrors || []).map(error => `${escapeHtml(error.provider)} — ${escapeHtml(error.message)}`),
-        ...(payload.providers || []).filter(provider => provider.status !== 'configured')
-          .map(provider => `${escapeHtml(provider.name)} non configurée${provider.reason ? ` : ${escapeHtml(provider.reason)}` : ''}`)
-      ];
-      const providerWarning = providerWarnings.length
-        ? `<p class="warning">Recherche partielle : ${providerWarnings.join('; ')}</p>`
+      const providerWarning = payload.providerErrors?.length
+        ? `<p class="warning">Sources temporairement indisponibles : ${payload.providerErrors.map(error => `${escapeHtml(error.provider)} — ${escapeHtml(error.message)}`).join('; ')}</p>`
         : '';
       results.innerHTML = providerWarning + (matches.length
         ? `<ol class="metadata-results">${matches.map((item,index) => `<li><div><strong>${escapeHtml(item.title)}</strong><br><span class="muted">${escapeHtml(item.author || 'Auteur non identifié')} · ${escapeHtml(item.source)} · confiance ${item.confidence}% · ${escapeHtml(item.reason || '')}</span></div><details><summary>Vérifier la proposition</summary><pre>${escapeHtml(item.lyrics || 'Paroles non fournies')}</pre></details><div class="toolbar"><a class="button secondary" href="${escapeHtml(payload.youtubeSearchUrl)}" target="_blank" rel="noopener noreferrer">Voir YouTube</a><button type="button" class="secondary" data-apply-reference="${index}">Préremplir pour vérification</button></div></li>`).join('')}</ol>`

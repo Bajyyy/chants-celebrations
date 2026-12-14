@@ -69,7 +69,7 @@ Version : 1.0.0 (spécification de refonte 1.1)
 - Aucun fichier utilisateur ou de données n’a été supprimé. L’inventaire n’a révélé aucun fichier temporaire de projet dont la suppression soit sûre et nécessaire.
 - Documentation NAS exclusivement Docker mise à jour et guide distinct de structure du code ajouté.
 - La suite complète passe avec 25 tests; syntaxe JavaScript, configuration Compose et `git diff --check` vérifiés.
-- La recette navigateur confirme le message « Gloria écarté pendant l’Avent » puis « Gloria écarté pendant le Carême », sans liste de titres ni avertissement supprimé.
+- La recette navigateur confirme le message « Pas de Gloria pendant l’Avent » puis « Pas de Gloria pendant le Carême », sans liste de titres ni avertissement supprimé.
 - Le build, health check, sauvegarde et restauration Compose passent sur des volumes nommés isolés. Le test a révélé puis corrigé une erreur `EXDEV` lors du renommage de sauvegarde entre volumes; vérification de santé réussie après restauration.
 - L’empreinte de la base de production est inchangée (`2CBD40D70758BD8227B705C166BFF807FD93E3B4B5B1E3A47C4EF489D67BCEFF`); le stockage contient toujours 141 fichiers (53 998 132 octets). Aucun fichier de projet devenu inutile n’a été établi; seul le fichier Compose temporaire de recette a été retiré.
 - Le QNAP physique et Container Station ne sont pas disponibles ici et restent à valider sur l’équipement.

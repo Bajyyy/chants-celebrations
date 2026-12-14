@@ -209,7 +209,7 @@ Chaque catégorie doit avoir un état visuel distinct :
 - Incompatible avec le temps liturgique.
 - Éventuellement indisponible.
 
-Les incompatibilités sont regroupées par catégorie dans le contexte liturgique. Le message est bref et dépend de la célébration ou du temps réellement déterminé (par exemple « Gloria écarté pendant l’Avent »). Ne pas afficher les titres de tous les chants incompatibles ni répéter leur motif. Les détails d’une règle précise peuvent rester dans sa catégorie lorsqu’ils sont utiles, sans reprendre la longue phrase sur les fêtes et les célébrations propres.
+Les incompatibilités sont regroupées par catégorie dans le contexte liturgique. Le message est bref et dépend de la célébration ou du temps réellement déterminé (par exemple « Pas de Gloria pendant l’Avent »). Ne pas afficher les titres de tous les chants incompatibles ni répéter leur motif. Les détails d’une règle précise peuvent rester dans sa catégorie lorsqu’ils sont utiles, sans reprendre la longue phrase sur les fêtes et les célébrations propres.
 
 La présentation doit permettre de parcourir rapidement l'ensemble des catégories sans afficher simultanément toutes les listes de chants.
 

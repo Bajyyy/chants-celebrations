@@ -29,7 +29,7 @@ Date de validation : 27 novembre 2026. Les contrôles applicatifs et Docker Comp
 ## Addendum — lisibilité des incompatibilités et restauration Docker
 
 - `npm test` : **25 tests réussis, 0 échec** après ajout de tests de messages regroupés et contextuels.
-- En navigateur, le dimanche de l’Avent du 6 décembre 2026 affiche un seul message « Gloria écarté pendant l’Avent »; la date du 8 mars 2026 affiche le message adapté au Carême. Les titres de chants ne figurent pas dans le résumé. La phrase longue du menu Gloria et l’avertissement détaillé des préparations communes sont absents.
+- En navigateur, le dimanche de l’Avent du 6 décembre 2026 affiche un seul message « Pas de Gloria pendant l’Avent »; la date du 8 mars 2026 affiche le message adapté au Carême. Les titres de chants ne figurent pas dans le résumé. La phrase longue du menu Gloria et l’avertissement détaillé des préparations communes sont absents.
 - Le premier test de restauration Docker a fait apparaître une erreur `EXDEV`, due à un renommage traversant des volumes séparés. Le script a été corrigé pour préparer les fichiers dans les volumes de destination.
 - Après correction, sauvegarde puis restauration ont été exécutées avec la configuration Compose du projet et des volumes nommés isolés. Un PDF a bien été restauré, un fichier ajouté après la sauvegarde a été retiré, le service est redevenu sain et `/api/health` a répondu `{"ok":true}`.
 - Les données de production sont intactes : empreinte SQLite `2CBD40D70758BD8227B705C166BFF807FD93E3B4B5B1E3A47C4EF489D67BCEFF`, stockage de 141 fichiers (53 998 132 octets). Le QNAP/Container Station n’a pas été testé physiquement.
