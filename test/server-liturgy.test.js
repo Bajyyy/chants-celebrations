@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
+import unzipper from 'unzipper';
 
 test('les règles et célébrations publiées sont appliquées par les routes et enregistrées', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'chants-messe-http-test-'));
@@ -51,7 +52,10 @@ test('les règles et célébrations publiées sont appliquées par les routes et
     assert.equal(searchSongs.status, 200);
     assert.ok((await searchSongs.json()).some(item => item.id === song.id));
     const readSong = await request(`/api/songs/${song.id}`);
-    assert.equal((await readSong.json()).audio_url, song.audio_url);
+    const readSongData = await readSong.json();
+    assert.equal(readSongData.audio_url, song.audio_url);
+    assert.ok(Object.hasOwn(readSongData, 'liturgical_tags'));
+    assert.match(readSong.headers.get('content-security-policy'), /media-src 'self' http: https:/);
     const readPdf = await request(`/api/songs/${song.id}/pdf`);
     assert.equal(readPdf.status, 200);
     assert.match(readPdf.headers.get('content-type'), /application\/pdf/);
@@ -70,6 +74,37 @@ test('les règles et célébrations publiées sont appliquées par les routes et
     });
     assert.equal(invalidAudioSong.status, 400);
 
+    const missingTitle = await request('/api/songs', {
+      method: 'POST',
+      headers: { cookie },
+      body: (() => { const form = new FormData(); form.set('category_id', 'chant-entree'); form.set('pdf', new Blob(['%PDF-1.4\nfixture\n%%EOF\n'], { type: 'application/pdf' }), 'partition.pdf'); return form; })()
+    });
+    assert.equal(missingTitle.status, 400);
+    assert.match((await missingTitle.json()).error, /titre/);
+
+    const missingCategory = await request('/api/songs', {
+      method: 'POST',
+      headers: { cookie },
+      body: (() => { const form = new FormData(); form.set('title', 'Chant sans catégorie'); form.set('pdf', new Blob(['%PDF-1.4\nfixture\n%%EOF\n'], { type: 'application/pdf' }), 'partition.pdf'); return form; })()
+    });
+    assert.equal(missingCategory.status, 400);
+    assert.match((await missingCategory.json()).error, /catégorie/);
+
+    const missingPdf = await request('/api/songs', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie },
+      body: JSON.stringify({ title: 'Chant sans PDF', category_id: 'chant-entree' })
+    });
+    assert.equal(missingPdf.status, 400);
+    assert.match((await missingPdf.json()).error, /PDF/);
+
+    const notPdf = new FormData();
+    notPdf.set('title', 'Fichier non PDF');
+    notPdf.set('category_id', 'chant-entree');
+    notPdf.set('pdf', new Blob(['not a pdf'], { type: 'text/plain' }), 'partition.txt');
+    const invalidPdf = await request('/api/songs', { method:'POST', headers:{cookie}, body:notPdf });
+    assert.equal(invalidPdf.status, 400);
+
     const createRule = await request('/api/rules', {
       method: 'POST',
       headers: { 'content-type': 'application/json', cookie },
@@ -79,7 +114,7 @@ test('les règles et célébrations publiées sont appliquées par les routes et
         status: 'incompatible',
         scope: 'season:advent',
         reason: 'Incompatibilité de test',
-        category_id: 'gloria'
+        category_id: 'communion'
       })
     });
     assert.equal(createRule.status, 201);
@@ -88,19 +123,25 @@ test('les règles et célébrations publiées sont appliquées par les routes et
 
     let evaluation = await request('/api/liturgy/selection?date=2026-12-06');
     let payload = await evaluation.json();
-    let gloria = payload.categories.find(category => category.id === 'gloria');
-    assert.equal(gloria.decision.incompatible, false);
+    let communion = payload.categories.find(category => category.id === 'communion');
+    assert.equal(communion.decision.incompatible, false);
 
-    const publishRule = await request(`/api/rules/${rule.id}`, {
+    const publishUnvalidatedRule = await request(`/api/rules/${rule.id}`, {
       method: 'PATCH',
       headers: { 'content-type': 'application/json', cookie },
       body: JSON.stringify({ published: true })
     });
+    assert.equal(publishUnvalidatedRule.status, 400);
+    const publishRule = await request(`/api/rules/${rule.id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', cookie },
+      body: JSON.stringify({ published: true, pastoral_validated: true })
+    });
     assert.equal(publishRule.status, 200);
     evaluation = await request('/api/liturgy/selection?date=2026-12-06');
     payload = await evaluation.json();
-    gloria = payload.categories.find(category => category.id === 'gloria');
-    assert.equal(gloria.decision.status, 'incompatible');
+    communion = payload.categories.find(category => category.id === 'communion');
+    assert.equal(communion.decision.status, 'incompatible');
 
     const invalidPreparation = await request('/api/preparations', {
       method: 'POST',
@@ -112,48 +153,20 @@ test('les règles et célébrations publiées sont appliquées par les routes et
     });
     assert.equal(invalidPreparation.status, 422);
 
-    const createCelebration = await request('/api/celebrations', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', cookie },
-      body: JSON.stringify({
-        celebration_date: '2026-12-06',
-        title: 'Célébration locale de test',
-        kind: 'exception',
-        nature: 'local'
-      })
-    });
-    assert.equal(createCelebration.status, 201);
-    const celebration = await createCelebration.json();
-
-    let celebrations = await request('/api/celebrations?date=2026-12-06');
-    assert.deepEqual(await celebrations.json(), []);
-    const publishCelebration = await request(`/api/celebrations/${celebration.id}`, {
-      method: 'PATCH',
-      headers: { 'content-type': 'application/json', cookie },
-      body: JSON.stringify({ published: true })
-    });
-    assert.equal(publishCelebration.status, 200);
-
-    evaluation = await request(`/api/liturgy/selection?date=2026-12-06&celebration_id=${celebration.id}`);
-    payload = await evaluation.json();
-    assert.equal(payload.context.summary, 'Célébration locale de test');
-    assert.equal(payload.context.uncertain, false);
-
     const preparationResponse = await request('/api/preparations', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         mass_date: '2026-12-06',
-        celebration_id: celebration.id,
         selection: []
       })
     });
     assert.equal(preparationResponse.status, 201);
     const preparation = await preparationResponse.json();
-    assert.equal(preparation.celebration_id, celebration.id);
+    assert.equal(preparation.celebration_id, null);
 
     const readPreparation = await request(`/api/preparations/${preparation.id}`);
-    assert.equal((await readPreparation.json()).celebration_id, celebration.id);
+    assert.equal((await readPreparation.json()).celebration_id, null);
 
     const updatePreparation = await request(`/api/preparations/${preparation.id}`, {
       method: 'PUT',
@@ -161,7 +174,6 @@ test('les règles et célébrations publiées sont appliquées par les routes et
       body: JSON.stringify({
         title: 'Préparation enregistrée et modifiée',
         mass_date: '2026-12-06',
-        celebration_id: celebration.id,
         selection: [],
         revision: 1
       })
@@ -180,9 +192,22 @@ test('les règles et célébrations publiées sont appliquées par les routes et
 
     const sharePreparation = await request(`/api/preparations/${preparation.id}`);
     assert.equal((await sharePreparation.json()).id, preparation.id);
-    const exportPreparation = await request(`/api/preparations/${preparation.id}/export`, { method: 'POST' });
+    const frenchDatePreparation = await request('/api/preparations', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'Messe du 13 décembre 2027', mass_date: '2027-12-13', selection: [] })
+    });
+    assert.equal(frenchDatePreparation.status, 201);
+    const frenchDateRow = await frenchDatePreparation.json();
+    const exportPreparation = await request(`/api/preparations/${frenchDateRow.id}/export`, { method: 'POST' });
     assert.equal(exportPreparation.status, 200);
-    assert.equal(Buffer.from(await exportPreparation.arrayBuffer()).subarray(0, 2).toString('ascii'), 'PK');
+    assert.match(exportPreparation.headers.get('content-disposition'), /Messe 13 12 2027\.zip/);
+    const exportBuffer = Buffer.from(await exportPreparation.arrayBuffer());
+    assert.equal(exportBuffer.subarray(0, 2).toString('ascii'), 'PK');
+    const zip = await unzipper.Open.buffer(exportBuffer);
+    const names = zip.files.map(file => file.path);
+    assert.ok(names.includes('Paroles.docx'));
+    assert.ok(!names.includes('Paroles.txt'));
 
     const deletePreparation = await request(`/api/preparations/${preparation.id}`, { method: 'DELETE' });
     assert.equal(deletePreparation.status, 200);

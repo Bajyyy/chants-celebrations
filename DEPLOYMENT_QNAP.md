@@ -1,114 +1,165 @@
-# Déployer Chants de messe sur un QNAP TS-464
+# Chants & Célébrations sur QNAP TS-464 avec Docker
 
-Cette procédure utilise l’image construite à partir du projet et des dossiers persistants sur un partage QNAP. Le TS-464 est Intel x86-64; Compose cible `linux/amd64`. Le déploiement n’a pas été exécuté sur un NAS depuis cet environnement.
+Guide d’installation et d’utilisation du conteneur sur le NAS. Le déploiement n’a pas été essayé physiquement sur un TS-464; les menus de Container Station peuvent varier suivant sa version.
 
-## 1. Préparer le QNAP
+## Fichiers Docker
 
-1. Installer et ouvrir **Container Station** depuis l’App Center.
-2. Créer dans File Station un dossier partagé dédié, par exemple `Container/chants-messe`.
-3. Copier dans ce dossier le projet complet fourni, en conservant `Dockerfile`, `compose.yaml`, `package.json`, `package-lock.json`, `server.js`, `src/`, `scripts/` et `public/`.
-4. Créer à côté de `compose.yaml` les dossiers persistants `data`, `storage` et `backups`. Ils sont montés depuis l’hôte et ne sont pas supprimés avec le conteneur.
-5. Vérifier que le compte exécutant le conteneur a le droit de lecture/écriture sur ces trois dossiers. Les permissions initiales dépendent du partage et de la configuration QNAP.
+- `Dockerfile` construit l’image Linux de l’application et installe les dépendances verrouillées. Le TS-464 Intel utilise la plateforme `linux/amd64`.
+- `compose.yaml` décrit le service `chants-messe`, le port 3000, le redémarrage automatique et les trois dossiers persistants.
+- `.env.example` est un modèle sans secrets. Il faut le copier sous `.env` et renseigner les vraies valeurs avant le premier démarrage.
+- `.dockerignore` empêche d’inclure dans l’image les fichiers locaux, les données et les secrets.
+- `package.json` et `package-lock.json` déclarent les commandes et versions dont l’image a besoin.
 
-## 2. Créer les secrets et la configuration
+## Préparer le NAS
 
-Sur un poste Windows de confiance, générer un secret aléatoire de 48 octets (96 caractères hexadécimaux) :
+1. Installer **Container Station** depuis l’App Center.
+2. Dans File Station, créer un dossier partagé dédié, par exemple `Container/chants-messe`.
+3. Y copier le projet nécessaire au build : `Dockerfile`, `compose.yaml`, `.dockerignore`, `.env.example`, `package.json`, `package-lock.json`, `server.js`, `public/`, `src/` et `scripts/`.
+4. À côté de `compose.yaml`, créer `data/`, `storage/` et `backups/`. Pour une installation existante, réutiliser les dossiers de données existants sans les remplacer par des dossiers vides.
+5. Donner au conteneur les droits de lecture/écriture nécessaires sur ces trois dossiers. La permission exacte dépend du partage et de la configuration QNAP.
 
-```powershell
-$bytes = New-Object byte[] 48
-$rng = [Security.Cryptography.RandomNumberGenerator]::Create()
-$rng.GetBytes($bytes)
-[BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant()
+## Configurer `.env` et l’adresse HTTPS
+
+Dans File Station, copier `.env.example` sous le nom `.env` **uniquement s’il n’existe pas déjà**. Compléter le fichier au moyen d’un éditeur de texte fiable, sans publier ni transmettre son contenu.
+
+Renseigner les paramètres réellement lus par l’application :
+
+- `NODE_ENV` : `production`.
+- `SESSION_SECRET` : valeur aléatoire privée d’au moins 48 caractères; une valeur longue issue d’un gestionnaire de mots de passe est préférable.
+- `ADMIN_PASSWORD` : mot de passe unique d’au moins 12 caractères pour créer le premier compte. Après création, modifier le mot de passe depuis l’administration; la valeur de cette variable ne réinitialise pas un compte existant.
+- `PUBLIC_URL` : URL publique HTTPS réelle, par exemple la forme `https://nom-de-domaine-du-groupe` (remplacer par le domaine réellement configuré). L’application refuse les URL HTTP, locales ou de démonstration en production.
+- `TIMEZONE` : fuseau IANA du groupe, normalement `Europe/Paris`.
+- `PORT` : conserver `3000` dans le conteneur.
+- `DATA_DIR`, `STORAGE_DIR`, `BACKUP_DIR` : conserver les valeurs du modèle. Dans le conteneur, Compose monte les dossiers correspondants sous `/app/data`, `/app/storage` et `/app/backups`.
+- `BACKUP_RETENTION_DAYS` : durée de conservation appliquée aux archives gérées par le script de sauvegarde.
+
+Ne pas mettre de secret dans ce document, dans les journaux ou dans un dépôt partagé. Le compte administrateur n’a pas de mot de passe par défaut : il est créé au premier démarrage à partir de `ADMIN_PASSWORD`.
+
+Le proxy inverse QNAP doit présenter un certificat HTTPS valide pour le nom d’hôte de `PUBLIC_URL`, puis transmettre vers le port 3000 du NAS et conserver les en-têtes `Host` et `X-Forwarded-Proto`. Le port 3000 de l’application est en HTTP entre le proxy et le conteneur; ne pas le publier directement sur Internet. En production, Express fait confiance par défaut au proxy amont prévu par la configuration du projet.
+
+## Construire, démarrer et vérifier
+
+Les commandes suivantes s’exécutent sur le NAS depuis le dossier contenant `compose.yaml`, avec un terminal où `docker compose` est disponible. La création de l’application peut également se faire dans **Container Station → Applications → Créer à partir d’un fichier Compose**; sélectionner le même `compose.yaml` et le dossier du projet comme contexte de build.
+
+Vérifier la configuration sans afficher ses valeurs :
+
+```sh
+docker compose config -q
 ```
 
-Créer un mot de passe administrateur unique de 12 caractères minimum, idéalement avec un gestionnaire de mots de passe. Ne pas utiliser les valeurs de démonstration ni inscrire les secrets dans le projet ou dans un rapport.
+Construire et démarrer :
 
-Dans le dossier du NAS, copier `.env.example` sous le nom `.env`, puis remplir les valeurs suivantes :
-
-```dotenv
-NODE_ENV=production
-PORT=3000
-SESSION_SECRET=<secret aléatoire de 96 caractères hexadécimaux>
-ADMIN_PASSWORD=<mot de passe administrateur fort>
-PUBLIC_URL=https://<nom-d-hote-HTTPS-du-NAS>
-TIMEZONE=Europe/Paris
-DATA_DIR=/app/data
-STORAGE_DIR=/app/storage
-BACKUP_DIR=/app/backups
-BACKUP_RETENTION_DAYS=30
-TRUST_PROXY=1
+```sh
+docker compose build
+docker compose up -d
+docker compose ps
 ```
 
-Remplacer les deux valeurs entre chevrons. `PUBLIC_URL` doit être le vrai nom d’hôte HTTPS, pas `localhost`, `.example`, ni une URL en HTTP. Restreindre l’accès au fichier `.env`. Le serveur refuse le démarrage avec des secrets absents/faibles, un premier mot de passe invalide ou une URL de démonstration.
+Le contrôle de santé attendu est `healthy`. Depuis un navigateur, ouvrir `https://<votre-domaine>/api/health`; la réponse attendue est `{"ok":true}`. Remplacer le texte entre chevrons par le domaine réellement configuré. Puis ouvrir `https://<votre-domaine>/`, aller dans **Administration** et se connecter avec le mot de passe initial. Aucune valeur secrète n’est fournie dans ce guide.
 
-Le compte admin est créé une seule fois au premier démarrage. Après sa création, `ADMIN_PASSWORD` dans `.env` ne remplace pas le hash déjà enregistré. Les changements ultérieurs se font depuis l’administration.
+Les commandes de diagnostic, toujours depuis le dossier de `compose.yaml` :
 
-## 3. Construire et démarrer dans Container Station
+```sh
+docker compose logs --tail=100 chants-messe
+docker compose ps
+```
 
-1. Dans Container Station, ouvrir **Applications** puis **Créer** (le libellé peut varier selon la version de Container Station).
-2. Choisir la création à partir d’un fichier Compose et sélectionner le `compose.yaml` copié dans `Container/chants-messe`.
-3. Vérifier que le contexte de build est le dossier contenant ce Compose et le `Dockerfile`.
-4. Créer/déployer l’application et attendre la fin de la construction de l’image.
-5. Vérifier que le conteneur `chants-messe` est « en cours d’exécution » et que le contrôle de santé est vert.
-6. Vérifier depuis un navigateur `https://<nom-d-hote>/api/health`. La réponse attendue est `{"ok":true}`.
+Pour suivre les journaux en direct :
 
-Le port hôte `3000` est publié par Compose. Ne pas l’exposer à Internet en HTTP : placer un proxy inverse HTTPS devant l’application, installer un certificat valide, et transmettre les en-têtes `Host` et `X-Forwarded-Proto`. Dans QTS, configurer le proxy inverse pour transmettre le trafic HTTPS vers le port 3000 du NAS. `TRUST_PROXY=1` suppose un unique proxy immédiatement en amont. L’accès direct en HTTP à l’application de production est refusé (sauf endpoint de santé).
+```sh
+docker compose logs -f chants-messe
+```
 
-Ouvrir ensuite `https://<nom-d-hote>/`, choisir l’administration et se connecter avec le mot de passe configuré pour le premier démarrage. Changer ce mot de passe après connexion si nécessaire.
+Pour arrêter sans supprimer les données :
 
-## 4. Données et sauvegardes
+```sh
+docker compose stop chants-messe
+```
 
-- Base persistante : dossier hôte `data/`.
-- Partitions PDF : dossier hôte `storage/`.
-- Archives sauvegardées : dossier hôte `backups/`.
-- Ne jamais supprimer ces dossiers lors d’une mise à jour ou de la suppression/recréation d’une application.
+Pour redémarrer :
 
-Depuis la page d’administration, télécharger une sauvegarde ZIP complète et la conserver sur un poste ou un emplacement de sauvegarde distinct. Le ZIP contient la base, les fichiers de stockage et un manifeste de vérification. Pour générer une archive récurrente dans le dossier hôte monté, exécuter la tâche Docker `node scripts/backup.js` avec l’application/son environnement, ou programmer cette commande via l’outil de tâches Container Station/QTS. Les archives `backups/` restent hors conteneur mais sur le NAS : les recopier régulièrement hors NAS.
+```sh
+docker compose up -d
+```
 
-Commande à exécuter depuis le dossier de l’application lorsque le conteneur tourne :
+Éviter `docker compose down -v` et ne jamais supprimer `data/`, `storage/` ou `backups/` pour dépanner un conteneur.
+
+## Où sont conservées les données
+
+| Dossier du projet sur le NAS | Dans le conteneur | Contenu |
+|---|---|---|
+| `data/` | `/app/data/` | Base SQLite `application.sqlite`, préparations, chants, règles et sessions. |
+| `storage/` | `/app/storage/` | Partitions PDF et fichiers associés. |
+| `backups/` | `/app/backups/` | Archives ZIP complètes et manifestes de vérification. |
+
+Ces montages sont déclarés dans `compose.yaml` : remplacer l’image ou le conteneur ne les efface pas. Une sauvegarde qui reste dans `backups/` protège contre un problème du conteneur, mais pas contre la panne du NAS; en copier régulièrement une autre sur un ordinateur ou un stockage distinct.
+
+## Sauvegarder
+
+Depuis le dossier du projet, alors que le service tourne :
 
 ```sh
 docker compose exec -T chants-messe node scripts/backup.js
 ```
 
-Avant une mise à jour et selon la fréquence d’utilisation, télécharger une sauvegarde administrative ou exécuter la tâche de sauvegarde, puis vérifier que le fichier ZIP est présent dans `backups/`/sur l’emplacement externe.
+Le script écrit une archive `chants-messe-backup-...zip` dans `backups/`. Elle contient la base, les fichiers de stockage et leurs empreintes. Il est aussi possible de télécharger la sauvegarde depuis l’administration. Dans les deux cas, vérifier que l’archive est produite puis en conserver une copie hors du NAS.
 
-## 5. Restaurer une sauvegarde
+## Restaurer une sauvegarde
 
-1. Arrêter le conteneur `chants-messe` dans Container Station.
-2. Placer l’archive vérifiée dans le dossier hôte `backups/`.
-3. Depuis une console Docker/Compose du NAS, dans le dossier de l’application, exécuter (remplacer le nom d’archive) :
+Une restauration remplace les données courantes. Vérifier le nom de l’archive et s’assurer qu’une copie de sauvegarde est conservée ailleurs avant de commencer.
+
+1. Placer l’archive complète dans `backups/`.
+2. Depuis le dossier du projet sur le NAS, arrêter le service :
 
    ```sh
-   docker compose run --rm --no-deps chants-messe node scripts/restore.js /app/backups/chants-messe-backup-AAAAMMJJTHHMMSSZ.zip
+   docker compose stop chants-messe
    ```
 
-4. Le script vérifie le ZIP, les empreintes, les partitions PDF et l’intégrité SQLite. Il sauvegarde l’état courant s’il existe, puis restaure ensemble la base et les partitions.
-5. Redémarrer l’application dans Container Station. Vérifier `/api/health`, l’ouverture d’une préparation, le téléchargement d’une partition et la connexion administrateur.
+3. Remplacer `NOM-DE-L-ARCHIVE.zip` par le nom réel du fichier :
 
-Ne pas restaurer une base isolée sans les partitions correspondantes : utiliser l’archive complète.
+   ```sh
+   docker compose run --rm --no-deps chants-messe node scripts/restore.js /app/backups/NOM-DE-L-ARCHIVE.zip
+   ```
 
-## 6. Mettre à jour
+4. Le script contrôle le manifeste, les empreintes, les PDF et l’intégrité SQLite, puis crée une sauvegarde de sécurité des données courantes lorsqu’elles existent.
+5. Redémarrer et vérifier l’application :
 
-1. Télécharger une sauvegarde complète hors du NAS.
-2. Remplacer les fichiers de l’application par la nouvelle version, en conservant `.env`, `data/`, `storage/` et `backups/`.
-3. Dans Container Station, reconstruire/redéployer l’application depuis `compose.yaml`.
-4. Vérifier l’état de santé, la connexion admin, une fiche de chant, une partition et une préparation partagée.
+   ```sh
+   docker compose up -d
+   docker compose ps
+   ```
 
-Avec Docker Compose en ligne de commande, depuis le dossier de l’application :
+6. Vérifier `/api/health`, une préparation, une fiche et une partition PDF.
 
-```sh
-docker compose build --pull
-docker compose up -d
-docker compose logs --tail=200 chants-messe
-```
+Ne restaurer ensemble que la base et les fichiers issus de la même archive complète. Ne pas interrompre le NAS pendant la restauration.
 
-`docker compose down` n’est pas requis pour mettre à jour. Ne pas utiliser `docker compose down -v`, car les volumes nommés ne sont pas la stratégie de stockage utilisée ici et cette commande est inutilement risquée.
+## Mettre à jour
+
+1. Créer une sauvegarde et en copier une version hors du NAS.
+2. Remplacer les fichiers du code par ceux de la nouvelle version, mais **conserver** `.env`, `data/`, `storage/` et `backups/`.
+3. Depuis le dossier du projet :
+
+   ```sh
+   docker compose build
+   docker compose up -d
+   docker compose ps
+   ```
+
+4. Consulter les journaux si le service ne devient pas `healthy` :
+
+   ```sh
+   docker compose logs --tail=200 chants-messe
+   ```
+
+Les migrations versionnées de base s’appliquent au démarrage de la nouvelle version. Faire une sauvegarde vérifiée avant cette étape; ne pas recopier une ancienne base par-dessus la base mise à jour sans décision de restauration.
 
 ## Dépannage
 
-- Démarrage refusé : vérifier `SESSION_SECRET`, `ADMIN_PASSWORD` (uniquement au premier démarrage) et `PUBLIC_URL`.
-- `/api/health` inaccessible : vérifier le port 3000, le statut du conteneur et les journaux Container Station.
-- Erreur d’écriture SQLite/PDF : corriger les permissions de `data/`, `storage/` et `backups/` sur le partage.
-- Boucle ou refus HTTPS : vérifier le certificat, les en-têtes transmis par le proxy inverse et `TRUST_PROXY`.
-- Journaux : **Container Station → Applications → chants-messe → Journaux**.
+- **Le service ne démarre pas** : vérifier les champs obligatoires de `.env`, les droits de `data/`, `storage/` et `backups/`, puis lire `docker compose logs --tail=100 chants-messe`.
+- **Refus lié à `PUBLIC_URL`** : vérifier qu’il s’agit du vrai nom DNS public en HTTPS, et non de `localhost`, d’une adresse locale ou d’une valeur d’exemple.
+- **Échec de connexion administrateur** : utiliser le mot de passe initial seulement lors de la première création du compte; ensuite, c’est le mot de passe défini dans l’administration qui est utilisé. Aucune valeur par défaut ne permet la connexion.
+- **Page inaccessible alors que le conteneur tourne** : vérifier le port NAS 3000, le proxy inverse, son certificat et les en-têtes `Host` et `X-Forwarded-Proto`.
+- **Partition absente après mise à jour/restauration** : vérifier que le dossier `storage/` persistant est monté et restauré avec la base correspondante.
+- **Container Station n’accepte pas le fichier Compose ou `docker compose` n’existe pas dans le terminal** : cette disponibilité dépend de la version QTS/Container Station. Utiliser son écran de création d’application Compose ou consulter la documentation QNAP de la version installée; ne pas remplacer les dossiers persistants.
+
+La recette Docker Compose a été exécutée localement avec des volumes de validation isolés. Le NAS TS-464, Container Station, les permissions du partage et le proxy HTTPS restent à vérifier sur l’équipement réel.

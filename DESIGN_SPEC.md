@@ -1,9 +1,9 @@
 # DESIGN_SPEC.md
 ## Cahier des charges visuel — Chants & Célébrations
 
-**Version :** 1.0  
+**Version :** 1.1
 **Date :** 26 novembre 2026  
-**Statut :** Direction graphique définie — maquettes détaillées à réaliser
+**Statut :** Décisions définitives de refonte
 
 ---
 
@@ -128,14 +128,9 @@ La page d'accueil doit privilégier cette action plutôt qu'un tableau de bord r
 
 ## 4.2. Contenu
 
-Prévoir :
-- Un accès principal très visible à « Préparer une messe ».
-- Un accès à la bibliothèque de chants.
-- Un accès aux préparations enregistrées.
-- Les dernières préparations, si cela apporte une réelle utilité.
-- Une présentation visuelle accueillante et cohérente avec l'identité SGDF.
-
-L'accueil ne doit pas multiplier les informations secondaires.
+La route principale ouvre directement « Préparer une messe ». Aucun tableau de bord,
+statistique ou écran d'accueil intermédiaire n'est ajouté. La bibliothèque et les autres
+rubriques restent accessibles par la barre latérale.
 
 # 5. Page « Préparer une messe »
 
@@ -167,7 +162,15 @@ Le lien doit pointer vers les textes du jour correspondant exactement à la date
 
 Il ne doit pas simplement renvoyer vers la page d'accueil de l'AELF.
 
-Le lien doit être vérifié pour les différentes dates et types de célébrations pris en charge.
+Le format vérifié est `https://www.aelf.org/YYYY-MM-DD/france/messe`. Il a été ouvert
+et contrôlé sur les dates des 3 janvier, 29 novembre et 25 décembre 2026. La date
+choisie est intégrée telle quelle ; le lien ne prétend pas résoudre un propre diocésain
+ou une célébration locale.
+
+Lorsque le moteur ne peut pas garantir le contexte, la page conserve un indicateur
+concis « Contexte liturgique à confirmer ». Le long paragraphe sur les calendriers
+diocésains et locaux n'est pas affiché; l'incertitude et ses causes structurées restent
+conservées côté métier.
 
 ## 5.3. Sélection des chants par catégorie
 
@@ -206,7 +209,7 @@ Chaque catégorie doit avoir un état visuel distinct :
 - Incompatible avec le temps liturgique.
 - Éventuellement indisponible.
 
-Les catégories incompatibles doivent conserver les indications explicatives prévues par le cahier des charges.
+Les incompatibilités sont regroupées par catégorie dans le contexte liturgique. Le message est bref et dépend de la célébration ou du temps réellement déterminé (par exemple « Gloria écarté pendant l’Avent »). Ne pas afficher les titres de tous les chants incompatibles ni répéter leur motif. Les détails d’une règle précise peuvent rester dans sa catégorie lorsqu’ils sont utiles, sans reprendre la longue phrase sur les fêtes et les célébrations propres.
 
 La présentation doit permettre de parcourir rapidement l'ensemble des catégories sans afficher simultanément toutes les listes de chants.
 
@@ -291,6 +294,9 @@ Les couleurs définitives seront harmonisées dans la charte graphique.
 Les libellés doivent toujours accompagner les couleurs afin que l'information ne repose pas uniquement sur leur perception.
 
 Ne pas inventer d'associations liturgiques : afficher uniquement les associations réellement enregistrées dans les données.
+Si aucune association vérifiée n'est disponible, afficher explicitement « Association
+liturgique non renseignée » plutôt que d'inférer une saison à partir du titre ou de la
+catégorie du chant.
 
 ## 6.4. Recherche et filtres
 
@@ -441,18 +447,86 @@ La refonte doit suivre cet ordre :
 - Vérifier que les données existantes sont intactes.
 - Vérifier le lancement Docker sous Windows.
 
-# 13. Points restant à examiner
+# 13. Décisions définitives de la refonte v1.1
 
-Les éléments suivants ne sont pas encore définitivement arbitrés :
+Les décisions suivantes sont arrêtées et priment sur les propositions antérieures :
 
-- Inventaire précis des éléments inutiles ou redondants dans chaque page.
-- Contenu exact de la barre latérale et organisation des éventuels sous-menus.
-- Présentation définitive des fiches chants.
-- Typographies définitives.
-- Illustrations et éléments décoratifs.
-- Maquettes détaillées des différents écrans.
+- **Navigation :** barre latérale gauche rétractable sur ordinateur et tablette,
+  panneau latéral sur téléphone. L'état replié/déplié est mémorisé. L'administration
+  est visuellement séparée des rubriques publiques.
+- **Identité :** bleu marine dominant, fond crème, accents vert, orange, violet et
+  jaune, typographie système lisible, pictogrammes cohérents et accessibles.
+- **Préparation :** l'accueil mène directement au parcours ; le sélecteur de
+  célébration particulière, le sélecteur de calendrier et son paragraphe explicatif
+  disparaissent de l'interface, sans retirer le moteur ni l'administration des
+  célébrations. Les catégories sont repliées initialement. Le résumé et les actions
+  d'enregistrement/export se trouvent après la sélection.
+- **Ressources :** audio, PDF et paroles ont un accès direct depuis la préparation,
+  la bibliothèque et le récapitulatif. Une ressource absente est explicitement
+  indisponible et n'est jamais présentée comme accessible. Le titre reste le lien
+  vers la fiche complète.
+- **Bibliothèque :** lignes exclusivement, recherche, filtres, nombre de résultats,
+  temps liturgiques affichés seulement à partir des métadonnées effectivement
+  renseignées et vérifiées. Aucune association ne sera déduite des titres.
+- **Administration :** sous-navigation limitée à Bibliothèque de chants, Catégories,
+  Règles liturgiques et Sécurité et sauvegardes ; les onglets Célébrations et
+  Contenus éditoriaux sont retirés sans supprimer les fonctions restantes. Une
+  recherche filtre les chants administrables.
+- **Autres pages :** préparations sauvegardées, guide, page pédagogique, fiche chant
+  et connexion admin utilisent les mêmes composants et règles responsive.
+- **Données et métier :** pas d'import, suppression, fusion ou migration de données
+  pour cette refonte ; les API, règles liturgiques, sessions et contrôles de sécurité
+  sont conservés.
 
-Ces points devront être examinés avant la refonte.
+Les éléments de la maquette qui montreraient des chants, nombres ou associations
+liturgiques sont illustratifs et ne constituent pas des données à reproduire.
+
+## 14. Notes de mise en œuvre et validation de la refonte
+
+- Les actions Audio, Partition PDF et Paroles sont partagées entre préparation,
+  bibliothèque, fiche chant et récapitulatif. Une ressource indisponible est un état
+  non cliquable accompagné d'un libellé explicite.
+- Le lien AELF emploie la date complète sélectionnée; il n'est pas fabriqué pour une
+  date invalide ou partielle.
+- Les largeurs 277, 320, 375, 768 et 1280 px ont été contrôlées dans le navigateur
+  intégré sans débordement horizontal constaté.
+- La sélection, le retrait, la modification, l'enregistrement, la réouverture,
+  l'export, le partage et les sections d'administration ont été essayés sur des
+  copies temporaires. Aucun import ni écriture de refonte n'a touché les données de
+  production.
+- La disponibilité de paroles et la lecture YouTube dépendent des ressources
+  présentes et des services externes; la notice d'absence reste visible quand aucune
+  parole n'est fournie. Le déploiement Docker/QNAP n'a pas été exécuté faute d'accès
+  à Docker et au NAS.
+- Le contrôle final a corrigé l’étirement vertical des pages, compacté la connexion
+  administrateur et structuré les préparations en lignes avec leur date et dernière
+  modification. Les changements de page ramènent l’affichage en haut.
+- Une instance locale isolée et une copie des données ont servi à revoir préparation,
+  bibliothèque, préparations, guide, pédagogie et administration. Les largeurs 320,
+  375, 768, 1024 et 1366 px n’ont pas de débordement horizontal; les onglets, la
+  sélection d’un chant, les catégories omises et un aperçu PDF ont été vérifiés sans
+  écriture sur la base de production.
+
+## 15. Ajustements fonctionnels complémentaires
+
+- Dans la préparation et la bibliothèque, les groupes sont libellés « Requis » et
+  « Facultatif »; l'interface ne qualifie plus les chants de « bonus » ni les
+  catégories d'« obligatoires ».
+- La bibliothèque et la sélection peuvent afficher un chant sans partition. Les
+  ressources absentes restent explicitement désactivées; une partition absente ou
+  illisible bloque l'export avec une erreur précise.
+- Les PDF, paroles et lecteurs audio sont consultables dans une fenêtre modale
+  intégrée. Les liens externes de repli ne sont présentés que si l'intégration ou la
+  lecture directe n'est pas possible.
+- Les catégories « Prière scoute » et « Promesse scoute » sont réunies en « Chants
+  scouts ». Une migration versionnée réaffecte les chants, règles et références des
+  préparations sans fusionner les fiches.
+- Les marqueurs de saison explicitement reconnus sont convertis en associations
+  persistantes; le marqueur brut est conservé dans les métadonnées source. Un marqueur
+  non reconnu ne crée aucune association.
+- Les recommandations libres et les règles locales nécessitent une validation
+  pastorale avant publication. Le guide liturgique reste informatif et n'alimente pas
+  le moteur de sélection.
 
 ---
 

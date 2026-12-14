@@ -13,7 +13,17 @@ import { fileURLToPath } from 'node:url';
 import { createDatabase, db } from './src/database.js';
 import { SqliteSessionStore } from './src/session-store.js';
 import { createBackup, pruneBackups } from './scripts/backup.js';
-import { evaluateSelection, getLiturgicalContext, isValidLiturgicalDate } from './src/liturgy.js';
+import {
+  evaluateSelection,
+  LITURGICAL_CONTENT,
+  CELEBRATION_CONTENT,
+  getLiturgicalContext,
+  getOfficialLiturgicalRules,
+  isRequiredCategory,
+  isValidLiturgicalDate
+} from './src/liturgy.js';
+import { LITURGICAL_TAGS, normalizeLiturgicalTags } from './src/liturgical-tags.js';
+import { LyricsSystem } from './src/lyrics-system.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -22,6 +32,32 @@ const storageDirectory = path.resolve(process.env.STORAGE_DIR || path.join(__dir
 const backupDirectory = path.resolve(process.env.BACKUP_DIR || path.join(__dirname, 'backups'));
 const isProduction = process.env.NODE_ENV === 'production';
 const timezone = process.env.TIMEZONE || 'Europe/Paris';
+const liturgicalTagIds = new Set(LITURGICAL_TAGS.map(tag => tag.id));
+
+function parseLiturgicalTags(value) {
+  if (value == null || value === '') return [];
+  let candidates = value;
+  if (typeof value === 'string') {
+    try {
+      candidates = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(candidates) || candidates.some(tag => typeof tag !== 'string' || !liturgicalTagIds.has(tag))) {
+    return null;
+  }
+  return normalizeLiturgicalTags(candidates);
+}
+
+function preparationTitle(date) {
+  if (!isValidLiturgicalDate(date)) return 'Préparation sans date';
+  const parsed = new Date(`${date}T12:00:00.000Z`);
+  const formatted = new Intl.DateTimeFormat('fr-FR', {
+    day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC'
+  }).format(parsed);
+  return `Messe du ${formatted}`;
+}
 
 function validateProductionConfiguration() {
   if (!isProduction) {
@@ -67,6 +103,10 @@ try {
   throw new Error('TIMEZONE doit être un identifiant de fuseau horaire IANA valide.');
 }
 await createDatabase();
+const lyricsSystem = new LyricsSystem();
+if (process.env.LYRICS_AUTOMATION !== '0' &&
+    process.env.NODE_ENV !== 'test' &&
+    !process.env.NODE_TEST_CONTEXT) lyricsSystem.start();
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -89,7 +129,7 @@ app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-  res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'self' https://www.youtube-nocookie.com");
+  res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' http: https:; frame-src 'self' https://www.youtube-nocookie.com");
   if (isProduction && !req.secure && req.path !== '/api/health') {
     return sendError(res, 426, 'Une connexion HTTPS est obligatoire.');
   }
@@ -317,18 +357,18 @@ app.get('/api/songs', (req, res) => {
   if (q.length > 200) return sendError(res, 400, 'La recherche ne peut pas dépasser 200 caractères.');
   const categoryId = String(req.query.category || '');
   const all = db.prepare(`
-    SELECT s.id, s.title, s.author, s.composer, s.category_id, s.pdf_filename, s.source_identity,
+    SELECT s.id, s.title, s.author, s.category_id, s.pdf_filename, s.partition_url, s.source_identity,
            s.lyrics, s.audio_url, s.youtube_url, s.validation_status, s.active,
-           s.created_at, s.updated_at, s.liturgical_tags, c.name AS category_name
+           s.created_at, s.updated_at, s.liturgical_tags, c.name AS category_name,
+           c.kind AS category_kind, c.sort_order AS category_order
     FROM songs s
     JOIN categories c ON c.id = s.category_id
-    WHERE s.active = 1 AND c.active = 1 AND s.pdf_filename != ''
+    WHERE s.active = 1 AND c.active = 1
   `).all();
   let results = all.filter(song => {
-    if (!isReadablePdfFile(path.join(storageDirectory, song.pdf_filename))) return false;
     if (categoryId && song.category_id !== categoryId) return false;
     if (!q) return true;
-    const haystack = normalizeSearch(`${song.title} ${song.author || ''} ${song.composer || ''}`);
+    const haystack = normalizeSearch(`${song.title} ${song.author || ''}`);
     return haystack.includes(q);
   });
   results.sort((a, b) => {
@@ -337,7 +377,10 @@ app.get('/api/songs', (req, res) => {
     const bq = normalizeSearch(b.title).startsWith(q) ? 0 : 1;
     return aq - bq || a.title.localeCompare(b.title, 'fr', { sensitivity: 'base' });
   });
-  res.json(results);
+  res.json(results.map(song => ({
+    ...song,
+    has_partition: Boolean((song.pdf_filename && isReadablePdfFile(path.join(storageDirectory, song.pdf_filename))) || song.partition_url)
+  })));
 });
 
 app.get('/api/admin/songs', requireAdmin, (_req, res) => {
@@ -346,24 +389,83 @@ app.get('/api/admin/songs', requireAdmin, (_req, res) => {
     FROM songs s JOIN categories c ON c.id = s.category_id
     ORDER BY s.active DESC, c.sort_order, s.title
   `).all();
-  res.json(songs.map(song => ({
-    ...song,
-    has_partition: Boolean(song.pdf_filename && isReadablePdfFile(path.join(storageDirectory, song.pdf_filename)))
-  })));
+  res.json(songs.map(song => {
+    const { composer, ...publicSong } = song;
+    return {
+      ...publicSong,
+      has_partition: Boolean((song.pdf_filename && isReadablePdfFile(path.join(storageDirectory, song.pdf_filename))) || song.partition_url)
+    };
+  }));
+});
+
+app.get('/api/admin/song-reference-search', requireAdmin, async (req, res) => {
+  const title = String(req.query.title || '').trim();
+  if (title.length < 2 || title.length > 200) return sendError(res, 400, 'Saisissez un titre de 2 à 200 caractères.');
+  try {
+    const matches = await lyricsSystem.searchReference(title);
+    res.json({
+      title,
+      youtubeSearchUrl: `https://www.youtube.com/results?search_query=${encodeURIComponent(title)}`,
+      matches
+    });
+  } catch (error) {
+    res.json({
+      title,
+      youtubeSearchUrl: `https://www.youtube.com/results?search_query=${encodeURIComponent(title)}`,
+      matches: [],
+      warning: 'La recherche automatique est momentanément indisponible.'
+    });
+  }
+});
+
+app.get('/api/admin/lyrics/search', requireAdmin, (req, res) => {
+  const title = String(req.query.title || '').trim();
+  const author = String(req.query.author || '').trim();
+  if (title.length < 2 || title.length > 200) return sendError(res, 400, 'Titre requis pour préparer une recherche.');
+  const song = db.prepare('SELECT id FROM songs WHERE title=? AND active=1').get(title);
+  if (song) {
+    db.prepare(`
+      INSERT OR REPLACE INTO lyrics_lookup_tasks
+      (id,song_id,state,attempts,next_run_at,result_status,created_at,updated_at)
+      VALUES (?, ?, 'pending', 0, NULL, NULL, ?, ?)
+    `).run(crypto.randomUUID(), song.id, new Date().toISOString(), new Date().toISOString());
+  }
+  res.json({
+    status: 'search_started',
+    providers: [
+      { name: 'Scrolleur Chanteur', automated: true },
+      { name: 'Chants de Messe', automated: true },
+      { name: 'BibleSlide', automated: false, reason: 'Ce site fournit des textes bibliques, pas un catalogue de cantiques.' }
+    ],
+    notice: 'Recherche automatique lancée en arrière-plan.'
+  });
+});
+
+app.get('/api/admin/lyrics/status', requireAdmin, (_req, res) => {
+  const total = db.prepare('SELECT COUNT(*) AS count FROM songs WHERE active=1').get().count;
+  const withLyrics = db.prepare("SELECT COUNT(*) AS count FROM songs WHERE active=1 AND lyrics IS NOT NULL AND trim(lyrics)!=''").get().count;
+  const recovered = db.prepare("SELECT COUNT(*) AS count FROM songs WHERE active=1 AND lyrics_origin='automatic'").get().count;
+  const running = db.prepare("SELECT COUNT(*) AS count FROM lyrics_lookup_tasks WHERE state='running'").get().count;
+  const retry = db.prepare("SELECT COUNT(*) AS count FROM lyrics_lookup_tasks WHERE state='retry'").get().count;
+  const ambiguous = db.prepare("SELECT COUNT(*) AS count FROM lyrics_lookup_tasks WHERE result_status='ambiguous'").get().count;
+  const notFound = db.prepare("SELECT COUNT(*) AS count FROM lyrics_lookup_tasks WHERE result_status='not-found'").get().count;
+  res.json({ total, withLyrics, recovered, running, retry, ambiguous, notFound });
 });
 
 app.get('/api/songs/:id', (req, res) => {
   const song = db.prepare(`
-    SELECT s.id, s.title, s.author, s.composer, s.category_id, s.pdf_filename, s.source_identity,
-           s.lyrics, s.audio_url, s.youtube_url, s.validation_status, s.active,
+    SELECT s.id, s.title, s.author, s.category_id, s.pdf_filename, s.partition_url, s.source_identity, s.liturgical_tags,
+           s.lyrics, s.lyrics_origin, s.lyrics_source_url, s.lyrics_status,
+           s.audio_url, s.youtube_url, s.validation_status, s.active,
            s.created_at, s.updated_at, c.name AS category_name
     FROM songs s JOIN categories c ON c.id = s.category_id
-    WHERE s.id = ? AND s.active = 1 AND c.active = 1 AND s.pdf_filename != ''
+    WHERE s.id = ? AND s.active = 1 AND c.active = 1
   `).get(req.params.id);
-  if (!song || !isReadablePdfFile(path.join(storageDirectory, song.pdf_filename))) {
-    return sendError(res, 404, 'Chant introuvable ou partition PDF indisponible.');
-  }
-  res.json(song);
+  if (!song) return sendError(res, 404, 'Chant introuvable.');
+  res.json({
+    ...song,
+    has_partition: Boolean((song.pdf_filename && isReadablePdfFile(path.join(storageDirectory, song.pdf_filename))) || song.partition_url)
+  });
 });
 
 app.post('/api/songs', requireAdmin, upload.single('pdf'), (req, res) => {
@@ -371,7 +473,18 @@ app.post('/api/songs', requireAdmin, upload.single('pdf'), (req, res) => {
   const categoryId = String(req.body?.category_id || '');
   const rawAudioUrl = req.body?.audio_url ?? req.body?.youtube_url;
   const audioLinks = parseAudioLink(rawAudioUrl);
-  if (!title || title.length > 200 || !categoryId) return sendError(res, 400, 'Titre (200 caractères maximum) et catégorie requis.');
+  const liturgicalTags = parseLiturgicalTags(req.body?.liturgical_tags);
+  const missingFields = [];
+  if (!title) missingFields.push('titre');
+  if (!categoryId) missingFields.push('catégorie');
+  if (!req.file) missingFields.push('partition PDF');
+  if (missingFields.length) {
+    return sendError(res, 400, `Impossible d’ajouter ce chant : ${missingFields.join(', ')} ${missingFields.length > 1 ? 'sont obligatoires' : 'est obligatoire'}.`, {
+      missingFields
+    });
+  }
+  if (title.length > 200) return sendError(res, 400, 'Le titre ne doit pas dépasser 200 caractères.');
+  if (liturgicalTags === null) return sendError(res, 400, 'Les associations liturgiques sélectionnées sont invalides.');
   if (rawAudioUrl && !audioLinks) return sendError(res, 400, 'Le lien audio doit être une URL HTTP ou HTTPS valide.');
   if (!req.file) return sendError(res, 400, 'La partition PDF est requise.');
   if (!req.file.originalname.toLowerCase().endsWith('.pdf') || !isReadablePdfBuffer(req.file.buffer)) {
@@ -385,12 +498,23 @@ app.post('/api/songs', requireAdmin, upload.single('pdf'), (req, res) => {
   fs.writeFileSync(path.join(storageDirectory, filename), req.file.buffer, { flag: 'wx' });
   const now = new Date().toISOString();
   db.prepare(`
-    INSERT INTO songs (id, title, author, composer, category_id, pdf_filename, lyrics, audio_url, youtube_url, validation_status, active, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', 1, ?, ?)
-  `).run(id, title, String(req.body.author || '').trim().slice(0, 200) || null,
-    String(req.body.composer || '').trim().slice(0, 200) || null, categoryId, filename,
-    String(req.body.lyrics || '').slice(0, 100000) || null, audioLinks?.audioUrl || null,
-    audioLinks?.youtubeUrl || null, now, now);
+    INSERT INTO songs (id, title, author, composer, category_id, pdf_filename, lyrics, lyrics_origin, lyrics_source_url, lyrics_status, audio_url, youtube_url, validation_status, active, created_at, updated_at, liturgical_tags)
+    VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', 1, ?, ?, ?)
+  `).run(id, title, String(req.body.author || '').trim().slice(0, 200) || null, categoryId, filename,
+    String(req.body.lyrics || '').slice(0, 100000) || null,
+    req.body.lyrics ? (req.body.lyrics_origin === 'manual' ? 'manual' : 'unknown') : null,
+    String(req.body.lyrics_source_url || '').slice(0, 2048) || null,
+    req.body.lyrics ? 'filled' : 'missing',
+    audioLinks?.audioUrl || null,
+    audioLinks?.youtubeUrl || null, now, now, JSON.stringify(liturgicalTags));
+  if (!String(req.body.lyrics || '').trim()) {
+    const now = new Date().toISOString();
+    db.prepare(`
+      INSERT OR IGNORE INTO lyrics_lookup_tasks
+      (id,song_id,state,attempts,next_run_at,result_status,created_at,updated_at)
+      VALUES (?, ?, 'pending', 0, NULL, NULL, ?, ?)
+    `).run(crypto.randomUUID(), id, now, now);
+  }
   res.status(201).json(db.prepare('SELECT * FROM songs WHERE id = ?').get(id));
 });
 
@@ -404,6 +528,9 @@ app.patch('/api/songs/:id', requireAdmin, upload.single('pdf'), (req, res) => {
   if (hasAudioLink && (req.body?.audio_url || req.body?.youtube_url) && !audioLinks) {
     return sendError(res, 400, 'Le lien audio doit être une URL HTTP ou HTTPS valide.');
   }
+  const hasLiturgicalTags = Object.hasOwn(req.body || {}, 'liturgical_tags');
+  const liturgicalTags = hasLiturgicalTags ? parseLiturgicalTags(req.body.liturgical_tags) : null;
+  if (hasLiturgicalTags && liturgicalTags === null) return sendError(res, 400, 'Les associations liturgiques sélectionnées sont invalides.');
   if (req.file) {
     if (!req.file.originalname.toLowerCase().endsWith('.pdf') || !isReadablePdfBuffer(req.file.buffer)) {
       return sendError(res, 400, 'Le fichier doit être au format PDF.');
@@ -417,51 +544,99 @@ app.patch('/api/songs/:id', requireAdmin, upload.single('pdf'), (req, res) => {
   if (!title || title.length > 200) return sendError(res, 400, 'Le titre est requis et ne doit pas dépasser 200 caractères.');
   const validationStatus = req.body?.validation_status ?? song.validation_status;
   if (!['draft', 'published'].includes(validationStatus)) return sendError(res, 400, 'Statut de validation invalide.');
-  const filename = req.file ? `${song.id}.pdf` : null;
+  const filename = req.file ? `${crypto.randomUUID()}.pdf` : null;
+  let replacementPdfPath = null;
   if (req.file) {
     fs.mkdirSync(storageDirectory, { recursive: true });
-    const temporaryPdf = path.join(storageDirectory, `${song.id}.${crypto.randomUUID()}.tmp`);
-    fs.writeFileSync(temporaryPdf, req.file.buffer, { flag: 'wx' });
-    fs.renameSync(temporaryPdf, path.join(storageDirectory, filename));
+    replacementPdfPath = path.join(storageDirectory, filename);
+    fs.writeFileSync(replacementPdfPath, req.file.buffer, { flag: 'wx' });
   }
-  db.prepare(`
+  try {
+    db.prepare(`
     UPDATE songs SET title = ?, author = CASE WHEN ? = 1 THEN ? ELSE author END,
-    composer = CASE WHEN ? = 1 THEN ? ELSE composer END, category_id = ?,
+    category_id = ?,
     pdf_filename = COALESCE(?, pdf_filename),
     lyrics = CASE WHEN ? = 1 THEN ? ELSE lyrics END,
+    lyrics_origin = CASE WHEN ? = 1 THEN ? ELSE lyrics_origin END,
+    lyrics_source_url = CASE WHEN ? = 1 THEN ? ELSE lyrics_source_url END,
+    lyrics_status = CASE WHEN ? = 1 THEN ? ELSE lyrics_status END,
     audio_url = CASE WHEN ? = 1 THEN ? ELSE audio_url END,
     youtube_url = CASE WHEN ? = 1 THEN ? ELSE youtube_url END,
+    liturgical_tags = CASE WHEN ? = 1 THEN ? ELSE liturgical_tags END,
     validation_status = ?, active = COALESCE(?, active), updated_at = ?
     WHERE id = ?
   `).run(
     title,
     Object.hasOwn(req.body || {}, 'author') ? 1 : 0, String(req.body?.author || '').trim().slice(0, 200) || null,
-    Object.hasOwn(req.body || {}, 'composer') ? 1 : 0, String(req.body?.composer || '').trim().slice(0, 200) || null,
     categoryId, filename,
     Object.hasOwn(req.body || {}, 'lyrics') ? 1 : 0, String(req.body?.lyrics || '').slice(0, 100000) || null,
+    Object.hasOwn(req.body || {}, 'lyrics_origin') ? 1 : 0, req.body?.lyrics_origin === 'manual' ? 'manual' : null,
+    Object.hasOwn(req.body || {}, 'lyrics_source_url') ? 1 : 0, String(req.body?.lyrics_source_url || '').slice(0, 2048) || null,
+    Object.hasOwn(req.body || {}, 'lyrics') ? 1 : 0, Object.hasOwn(req.body || {}, 'lyrics') ? (String(req.body?.lyrics || '').trim() ? 'filled' : 'missing') : null,
     hasAudioLink ? 1 : 0, audioLinks?.audioUrl || null,
     hasAudioLink ? 1 : 0, audioLinks?.youtubeUrl || null,
+    hasLiturgicalTags ? 1 : 0, hasLiturgicalTags ? JSON.stringify(liturgicalTags) : null,
     validationStatus,
     typeof req.body?.active === 'boolean' ? (req.body.active ? 1 : 0) : null,
     new Date().toISOString(), req.params.id
-  );
+    );
+  } catch (error) {
+    if (replacementPdfPath) fs.rmSync(replacementPdfPath, { force: true });
+    throw error;
+  }
+  if (filename && song.pdf_filename && filename !== song.pdf_filename &&
+      db.prepare('SELECT COUNT(*) AS count FROM songs WHERE pdf_filename = ?').get(song.pdf_filename).count === 0) {
+    fs.rmSync(path.join(storageDirectory, song.pdf_filename), { force: true });
+  }
   res.json(db.prepare('SELECT * FROM songs WHERE id = ?').get(req.params.id));
 });
 
 app.delete('/api/songs/:id', requireAdmin, (req, res) => {
   const song = db.prepare('SELECT * FROM songs WHERE id = ?').get(req.params.id);
   if (!song) return sendError(res, 404, 'Chant introuvable.');
-  db.prepare('UPDATE songs SET active = 0, updated_at = ? WHERE id = ?').run(new Date().toISOString(), req.params.id);
-  res.json({ ok: true });
+  const usedInPreparations = db.prepare('SELECT id,title,selection_json FROM preparations').all()
+    .filter(preparation => {
+      try {
+        const selection = JSON.parse(preparation.selection_json || '[]');
+        return Array.isArray(selection) && selection.some(item => item.song_id === req.params.id);
+      } catch { return false; }
+    });
+  if (req.query.force !== '1' && usedInPreparations.length) {
+    return sendError(res, 409, 'Ce chant est utilisé dans des préparations enregistrées.', {
+      preparationCount: usedInPreparations.length,
+      preparationIds: usedInPreparations.map(item => item.id)
+    });
+  }
+  db.prepare('DELETE FROM lyrics_lookup_tasks WHERE song_id = ?').run(req.params.id);
+  db.prepare('DELETE FROM lyrics_lookup_attempts WHERE song_id = ?').run(req.params.id);
+  for (const preparation of usedInPreparations) {
+    const selection = JSON.parse(preparation.selection_json || '[]')
+      .filter(item => item.song_id !== req.params.id);
+    db.prepare('UPDATE preparations SET selection_json=?, revision=revision+1, updated_at=? WHERE id=?')
+      .run(JSON.stringify(selection), new Date().toISOString(), preparation.id);
+  }
+  db.prepare('DELETE FROM songs WHERE id = ?').run(req.params.id);
+  if (song.pdf_filename) {
+    const filenameUsed = db.prepare('SELECT COUNT(*) AS count FROM songs WHERE pdf_filename = ?').get(song.pdf_filename).count;
+    if (!filenameUsed) fs.rmSync(path.join(storageDirectory, song.pdf_filename), { force: true });
+  }
+  res.json({ ok: true, removed: true });
 });
 
 app.get('/api/songs/:id/pdf', (req, res) => {
   const song = db.prepare(`
-    SELECT s.pdf_filename, s.title FROM songs s
+    SELECT s.pdf_filename, s.partition_url, s.title FROM songs s
     JOIN categories c ON c.id = s.category_id
-    WHERE s.id = ? AND s.active = 1 AND c.active = 1 AND s.pdf_filename != ''
+    WHERE s.id = ? AND s.active = 1 AND c.active = 1
   `).get(req.params.id);
   if (!song) return sendError(res, 404, 'Chant introuvable.');
+  if (!song.pdf_filename && song.partition_url) {
+    try {
+      const url = new URL(song.partition_url);
+      if (['http:', 'https:'].includes(url.protocol)) return res.redirect(302, url.toString());
+    } catch {}
+  }
+  if (!song.pdf_filename) return sendError(res, 404, 'Partition PDF manquante ou illisible.');
   const file = path.join(storageDirectory, song.pdf_filename);
   if (!isReadablePdfFile(file)) return sendError(res, 404, 'Partition PDF manquante ou illisible.');
   res.setHeader('Content-Type', 'application/pdf');
@@ -479,18 +654,31 @@ function getValidatedCelebration(date, celebrationId) {
 function liturgySelection(date, celebrationId) {
   if (!isValidLiturgicalDate(date)) return { error: 'Date invalide.' };
   let selectedCelebration = null;
+  let ambiguousCelebrationCount = 0;
   if (celebrationId) {
     selectedCelebration = getValidatedCelebration(date, celebrationId);
     if (!selectedCelebration) return { error: 'Célébration inconnue, non validée ou associée à une autre date.' };
+  } else {
+    const datedCelebrations = db.prepare('SELECT * FROM celebrations WHERE celebration_date = ? AND published = 1 ORDER BY title').all(date);
+    if (datedCelebrations.length === 1) selectedCelebration = datedCelebrations[0];
+    else ambiguousCelebrationCount = datedCelebrations.length;
   }
   const context = getLiturgicalContext(date, selectedCelebration);
+  if (ambiguousCelebrationCount > 1) {
+    context.uncertain = true;
+    context.hasOwnCelebration = true;
+    context.uncertaintyReasons.push('Plusieurs célébrations validées existent à cette date ; le contexte propre doit être clarifié par l’administrateur.');
+  }
   const rules = db.prepare('SELECT * FROM liturgical_rules WHERE published = 1').all();
   const categories = db.prepare('SELECT * FROM categories WHERE active = 1 ORDER BY sort_order').all();
   const songs = db.prepare(`
     SELECT s.*, c.name AS category_name
     FROM songs s JOIN categories c ON c.id = s.category_id
-    WHERE s.active = 1 AND c.active = 1 AND s.pdf_filename != ''
-  `).all().filter(song => isReadablePdfFile(path.join(storageDirectory, song.pdf_filename)));
+    WHERE s.active = 1 AND c.active = 1
+  `).all().map(song => ({
+    ...song,
+    has_partition: Boolean((song.pdf_filename && isReadablePdfFile(path.join(storageDirectory, song.pdf_filename))) || song.partition_url)
+  }));
   const evaluatedCategories = categories.map(category => {
     const categoryDecision = evaluateSelection(context, rules, { categoryId: category.id });
     const categorySongs = songs.filter(song => song.category_id === category.id).map(song => ({
@@ -500,6 +688,7 @@ function liturgySelection(date, celebrationId) {
     return {
       ...category,
       decision: categoryDecision,
+      required: isRequiredCategory(context, category),
       songs: categorySongs
     };
   });
@@ -510,12 +699,17 @@ function validateLiturgicalSelection(date, celebrationId, selection) {
   const evaluation = liturgySelection(date, celebrationId);
   if (evaluation.error) return evaluation.error;
   const seenCategories = new Set();
+  const seenSongs = new Set();
   const songsById = new Map(evaluation.categories.flatMap(category => category.songs).map(song => [song.id, song]));
   for (const item of selection) {
     if (!item || typeof item.song_id !== 'string' || typeof item.category_id !== 'string') {
       return 'Chaque chant sélectionné doit référencer un chant et une catégorie.';
     }
-    if (seenCategories.has(item.category_id)) return 'Un seul chant par catégorie peut être sélectionné.';
+    if (seenSongs.has(`${item.category_id}:${item.song_id}`)) return 'Un même chant ne peut pas être sélectionné plusieurs fois dans une catégorie.';
+    seenSongs.add(`${item.category_id}:${item.song_id}`);
+    if (seenCategories.has(item.category_id) && item.category_id !== 'chants-scouts') {
+      return 'Un seul chant par catégorie peut être sélectionné.';
+    }
     seenCategories.add(item.category_id);
     const category = evaluation.categories.find(candidate => candidate.id === item.category_id);
     if (!category) return 'Catégorie sélectionnée inconnue ou inactive.';
@@ -553,6 +747,10 @@ app.get('/api/liturgy/selection', (req, res) => {
   res.json(result);
 });
 
+app.get('/api/liturgy/content', (_req, res) => {
+  res.json({ seasons: LITURGICAL_CONTENT, celebrations: CELEBRATION_CONTENT });
+});
+
 app.get('/api/celebrations', (req, res) => {
   const date = String(req.query.date || '');
   if (date && !isValidLiturgicalDate(date)) return sendError(res, 400, 'Date invalide.');
@@ -562,57 +760,32 @@ app.get('/api/celebrations', (req, res) => {
   res.json(rows);
 });
 
-app.get('/api/admin/celebrations', requireAdmin, (_req, res) => {
-  res.json(db.prepare('SELECT * FROM celebrations ORDER BY celebration_date, title').all());
-});
-
-app.post('/api/celebrations', requireAdmin, (req, res) => {
-  const date = String(req.body?.celebration_date || '');
-  const title = String(req.body?.title || '').trim();
-  const kind = req.body?.kind;
-  const nature = req.body?.nature;
-  if (!isValidLiturgicalDate(date)) return sendError(res, 400, 'Date de célébration invalide.');
-  if (!title || title.length > 200) return sendError(res, 400, 'Le titre est requis et doit contenir au plus 200 caractères.');
-  if (!['feast', 'solemnity', 'exception'].includes(kind)) return sendError(res, 400, 'Type de célébration invalide.');
-  if (!['official', 'local'].includes(nature)) return sendError(res, 400, 'Nature de célébration invalide.');
-  const id = crypto.randomUUID();
-  const now = new Date().toISOString();
-  db.prepare(`
-    INSERT INTO celebrations (id, celebration_date, title, kind, nature, notes, published, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)
-  `).run(id, date, title, kind, nature, String(req.body?.notes || '').slice(0, 2000) || null, now, now);
-  res.status(201).json(db.prepare('SELECT * FROM celebrations WHERE id = ?').get(id));
-});
-
-app.patch('/api/celebrations/:id', requireAdmin, (req, res) => {
-  const record = db.prepare('SELECT * FROM celebrations WHERE id = ?').get(req.params.id);
-  if (!record) return sendError(res, 404, 'Célébration introuvable.');
-  const published = typeof req.body?.published === 'boolean' ? (req.body.published ? 1 : 0) : record.published;
-  const title = req.body?.title == null ? record.title : String(req.body.title).trim();
-  if (!title || title.length > 200) return sendError(res, 400, 'Le titre doit contenir de 1 à 200 caractères.');
-  db.prepare('UPDATE celebrations SET title = ?, notes = ?, published = ?, updated_at = ? WHERE id = ?')
-    .run(title, req.body?.notes == null ? record.notes : String(req.body.notes).slice(0, 2000),
-      published, new Date().toISOString(), req.params.id);
-  res.json(db.prepare('SELECT * FROM celebrations WHERE id = ?').get(req.params.id));
-});
 
 app.get('/api/admin/rules', requireAdmin, (_req, res) => {
   res.json(db.prepare('SELECT * FROM liturgical_rules ORDER BY published DESC, title').all());
 });
 
 app.get('/api/rules', (_req, res) => {
-  res.json(db.prepare('SELECT * FROM liturgical_rules WHERE published = 1 ORDER BY title').all());
+  res.json([
+    ...getOfficialLiturgicalRules(),
+    ...db.prepare('SELECT * FROM liturgical_rules WHERE published = 1 ORDER BY title').all()
+  ]);
 });
 
 app.post('/api/rules', requireAdmin, (req, res) => {
   const title = String(req.body?.title || '').trim();
   const nature = req.body?.nature;
+  const ruleKind = req.body?.rule_kind || 'liturgical';
   const status = req.body?.status;
   const scope = String(req.body?.scope || 'all');
   const reason = String(req.body?.reason || '').trim();
   if (!title || title.length > 200) return sendError(res, 400, 'Le titre est requis et doit contenir au plus 200 caractères.');
   if (!['official', 'local'].includes(nature)) return sendError(res, 400, 'Nature de règle invalide.');
+  if (!['liturgical', 'recommendation'].includes(ruleKind)) return sendError(res, 400, 'Type de règle invalide.');
   if (!['recommended', 'discouraged', 'incompatible'].includes(status)) return sendError(res, 400, 'Statut de règle invalide.');
+  if (ruleKind === 'recommendation' && status === 'incompatible') {
+    return sendError(res, 400, 'Une recommandation de répertoire ne peut pas exclure un chant ; créez une règle liturgique si une incompatibilité est justifiée.');
+  }
   if (!reason || reason.length > 2000) return sendError(res, 400, 'Le motif est requis et doit contenir au plus 2000 caractères.');
   if (!/^(all|season:(advent|christmas|ordinary|lent|triduum|easter)|celebration:[a-z0-9-]+)$/.test(scope)) {
     return sendError(res, 400, 'Portée de règle invalide.');
@@ -632,12 +805,13 @@ app.post('/api/rules', requireAdmin, (req, res) => {
   if (req.body?.celebration_id && !db.prepare('SELECT id FROM celebrations WHERE id = ?').get(req.body.celebration_id)) {
     return sendError(res, 400, 'Célébration de règle inconnue.');
   }
+  const pastoralValidated = req.body?.pastoral_validated === true;
   const id = crypto.randomUUID();
   db.prepare(`
-    INSERT INTO liturgical_rules (id, title, nature, status, scope, reason, applies_from, applies_to, published, song_id, category_id, celebration_id, source_reference, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)
-  `).run(id, title, nature, status, scope, reason,
-    appliesFrom, appliesTo, req.body?.song_id || null,
+    INSERT INTO liturgical_rules (id, title, nature, rule_kind, status, scope, reason, applies_from, applies_to, published, pastoral_validated, song_id, category_id, celebration_id, source_reference, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)
+  `).run(id, title, nature, ruleKind, status, scope, reason,
+    appliesFrom, appliesTo, pastoralValidated ? 1 : 0, req.body?.song_id || null,
     req.body?.category_id || null, req.body?.celebration_id || null,
     String(req.body?.source_reference || '').slice(0, 500) || null,
     new Date().toISOString(), new Date().toISOString());
@@ -648,15 +822,23 @@ app.patch('/api/rules/:id', requireAdmin, (req, res) => {
   const rule = db.prepare('SELECT * FROM liturgical_rules WHERE id = ?').get(req.params.id);
   if (!rule) return sendError(res, 404, 'Règle introuvable.');
   const nature = req.body?.nature ?? rule.nature;
+  const ruleKind = req.body?.rule_kind ?? rule.rule_kind;
   const status = req.body?.status ?? rule.status;
   const scope = req.body?.scope ?? rule.scope;
   if (!['official', 'local'].includes(nature)) return sendError(res, 400, 'Nature de règle invalide.');
+  if (!['liturgical', 'recommendation'].includes(ruleKind)) return sendError(res, 400, 'Type de règle invalide.');
   if (!['recommended', 'discouraged', 'incompatible'].includes(status)) return sendError(res, 400, 'Statut de règle invalide.');
+  if (ruleKind === 'recommendation' && status === 'incompatible') {
+    return sendError(res, 400, 'Une recommandation de répertoire ne peut pas exclure un chant ; créez une règle liturgique si une incompatibilité est justifiée.');
+  }
   if (!/^(all|season:(advent|christmas|ordinary|lent|triduum|easter)|celebration:[a-z0-9-]+)$/.test(scope || '')) {
     return sendError(res, 400, 'Portée de règle invalide.');
   }
   const title = req.body?.title == null ? rule.title : String(req.body.title).trim();
   const published = typeof req.body?.published === 'boolean' ? (req.body.published ? 1 : 0) : rule.published;
+  const pastoralValidated = typeof req.body?.pastoral_validated === 'boolean'
+    ? (req.body.pastoral_validated ? 1 : 0)
+    : rule.pastoral_validated;
   const reason = req.body?.reason == null ? rule.reason : String(req.body.reason).trim().slice(0, 2000);
   const appliesFrom = Object.hasOwn(req.body || {}, 'applies_from')
     ? (req.body.applies_from || null)
@@ -670,8 +852,8 @@ app.patch('/api/rules/:id', requireAdmin, (req, res) => {
     return sendError(res, 400, 'Période de validité de règle invalide.');
   }
   if (appliesFrom && appliesTo && appliesFrom > appliesTo) return sendError(res, 400, 'La période de validité est inversée.');
-  if (published && nature === 'official' && !String(req.body?.source_reference ?? rule.source_reference ?? '').trim()) {
-    return sendError(res, 400, 'Une référence de source est requise pour publier une règle officielle.');
+  if (published && (nature === 'local' || ruleKind === 'recommendation') && !pastoralValidated) {
+    return sendError(res, 400, 'Une règle locale ou une recommandation doit être validée pastoralement avant publication.');
   }
   const categoryId = Object.hasOwn(req.body || {}, 'category_id') ? (req.body.category_id || null) : rule.category_id;
   const songId = Object.hasOwn(req.body || {}, 'song_id') ? (req.body.song_id || null) : rule.song_id;
@@ -688,37 +870,21 @@ app.patch('/api/rules/:id', requireAdmin, (req, res) => {
     return sendError(res, 400, 'Célébration de règle inconnue.');
   }
   db.prepare(`
-    UPDATE liturgical_rules SET title = ?, nature = ?, status = ?, scope = ?, reason = ?,
+    UPDATE liturgical_rules SET title = ?, nature = ?, rule_kind = ?, status = ?, scope = ?, reason = ?,
     applies_from = ?, applies_to = ?, published = ?, source_reference = ?,
-    category_id = ?, song_id = ?, celebration_id = ?, updated_at = ?
+    pastoral_validated = ?, category_id = ?, song_id = ?, celebration_id = ?, updated_at = ?
     WHERE id = ?
-  `).run(title, nature, status, scope,
+  `).run(title, nature, ruleKind, status, scope,
     reason,
     appliesFrom, appliesTo,
     published,
     req.body?.source_reference == null ? rule.source_reference : String(req.body.source_reference).slice(0, 500),
+    pastoralValidated,
     categoryId, songId, celebrationId,
     new Date().toISOString(), req.params.id);
   res.json(db.prepare('SELECT * FROM liturgical_rules WHERE id = ?').get(req.params.id));
 });
 
-app.get('/api/content/:key', (req, res) => {
-  const content = db.prepare('SELECT * FROM contents WHERE key = ?').get(req.params.key);
-  res.json(content || { key: req.params.key, title: '', body: '' });
-});
-
-app.put('/api/content/:key', requireAdmin, (req, res) => {
-  const key = req.params.key;
-  const title = String(req.body?.title || '').trim();
-  const body = String(req.body?.body || '');
-  if (!['guide', 'pedagogie'].includes(key)) return sendError(res, 404, 'Contenu éditorial inconnu.');
-  if (!title || title.length > 200 || body.length > 100000) {
-    return sendError(res, 400, 'Le titre est requis (200 caractères maximum) et le contenu ne doit pas dépasser 100 000 caractères.');
-  }
-  db.prepare('INSERT INTO contents (key, title, body, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET title = excluded.title, body = excluded.body, updated_at = excluded.updated_at')
-    .run(key, title, body, new Date().toISOString());
-  res.json(db.prepare('SELECT * FROM contents WHERE key = ?').get(key));
-});
 
 app.get('/api/preparations', (req, res) => {
   const dateParts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
@@ -741,9 +907,13 @@ app.get('/api/preparations/:id', (req, res) => {
 
 app.post('/api/preparations', (req, res) => {
   const massDate = String(req.body?.mass_date || '');
-  const celebrationId = req.body?.celebration_id || null;
+  let celebrationId = req.body?.celebration_id || null;
   const selection = req.body?.selection ?? [];
   if (!isValidLiturgicalDate(massDate)) return sendError(res, 400, 'Date de messe invalide.');
+  if (!celebrationId) {
+    const datedCelebrations = db.prepare('SELECT id FROM celebrations WHERE celebration_date = ? AND published = 1').all(massDate);
+    if (datedCelebrations.length === 1) celebrationId = datedCelebrations[0].id;
+  }
   if (!Array.isArray(selection) || selection.length > 100) return sendError(res, 400, 'La sélection doit contenir au plus 100 chants.');
   if (celebrationId && !getValidatedCelebration(massDate, celebrationId)) {
     return sendError(res, 400, 'La célébration doit être publiée et correspondre à la date de messe.');
@@ -752,11 +922,12 @@ app.post('/api/preparations', (req, res) => {
   if (selectionError) return sendError(res, 422, selectionError);
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
-  const title = String(req.body?.title || '').trim();
+  const title = String(req.body?.title || preparationTitle(massDate)).trim();
+  if (title.length > 200) return sendError(res, 400, 'Le titre ne doit pas dépasser 200 caractères.');
   db.prepare(`
     INSERT INTO preparations (id, title, mass_date, selection_json, revision, celebration_id, created_at, updated_at)
     VALUES (?, ?, ?, ?, 1, ?, ?, ?)
-  `).run(id, title || 'Préparation sans titre', massDate, JSON.stringify(selection), celebrationId, now, now);
+  `).run(id, title || preparationTitle(massDate), massDate, JSON.stringify(selection), celebrationId, now, now);
   res.status(201).json({ ...db.prepare('SELECT * FROM preparations WHERE id = ?').get(id), selection });
 });
 
@@ -774,15 +945,21 @@ app.put('/api/preparations/:id', (req, res) => {
   if (!isValidLiturgicalDate(massDate)) return sendError(res, 400, 'Date de messe invalide.');
   const selection = req.body?.selection ?? JSON.parse(existing.selection_json || '[]');
   if (!Array.isArray(selection) || selection.length > 100) return sendError(res, 400, 'La sélection doit contenir au plus 100 chants.');
-  const celebrationId = Object.hasOwn(req.body || {}, 'celebration_id') ? req.body.celebration_id : existing.celebration_id;
+  let celebrationId = Object.hasOwn(req.body || {}, 'celebration_id') ? req.body.celebration_id : existing.celebration_id;
+  if (!celebrationId) {
+    const datedCelebrations = db.prepare('SELECT id FROM celebrations WHERE celebration_date = ? AND published = 1').all(massDate);
+    if (datedCelebrations.length === 1) celebrationId = datedCelebrations[0].id;
+  }
   if (celebrationId && !getValidatedCelebration(massDate, celebrationId)) {
     return sendError(res, 400, 'La célébration doit être publiée et correspondre à la date de messe.');
   }
   const selectionError = validateLiturgicalSelection(massDate, celebrationId, selection);
   if (selectionError) return sendError(res, 422, selectionError);
   const revision = existing.revision + 1;
+  const title = String(req.body?.title ?? existing.title).trim();
+  if (!title || title.length > 200) return sendError(res, 400, 'Le titre est requis et ne doit pas dépasser 200 caractères.');
   db.prepare('UPDATE preparations SET title = ?, mass_date = ?, selection_json = ?, revision = ?, celebration_id = ?, updated_at = ? WHERE id = ?')
-    .run(String(req.body?.title || existing.title).trim(), massDate,
+    .run(title, massDate,
       JSON.stringify(selection), revision, celebrationId, new Date().toISOString(), req.params.id);
   res.json({ ...db.prepare('SELECT * FROM preparations WHERE id = ?').get(req.params.id), selection });
 });
@@ -793,7 +970,25 @@ app.delete('/api/preparations/:id', (req, res) => {
   res.json({ ok: true });
 });
 
-function validateExport(selection) {
+async function fetchExternalPdf(url) {
+  try {
+    const parsed = new URL(url);
+    let downloadUrl = parsed.toString();
+    const driveMatch = parsed.hostname === 'drive.google.com'
+      ? parsed.pathname.match(/\/file\/d\/([^/]+)/)
+      : null;
+    if (driveMatch) downloadUrl = `https://drive.google.com/uc?export=download&id=${encodeURIComponent(driveMatch[1])}`;
+    const response = await fetch(downloadUrl, { redirect: 'follow', signal: AbortSignal.timeout(20000) });
+    if (!response.ok) return null;
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.length > 25 * 1024 * 1024) return null;
+    return isReadablePdfBuffer(buffer) ? buffer : null;
+  } catch {
+    return null;
+  }
+}
+
+async function validateExport(selection) {
   const missing = [];
   for (const item of selection) {
     const song = db.prepare('SELECT * FROM songs WHERE id = ?').get(item.song_id);
@@ -801,61 +996,74 @@ function validateExport(selection) {
       missing.push(`Chant introuvable : ${item.title || item.song_id}`);
       continue;
     }
-    if (!song.pdf_filename) {
-      missing.push(`Partition PDF absente : ${song.title}`);
-      continue;
+    if (song.pdf_filename) {
+      const pdf = path.join(storageDirectory, song.pdf_filename);
+      if (isReadablePdfFile(pdf)) continue;
     }
-    const pdf = path.join(storageDirectory, song.pdf_filename);
-    if (!isReadablePdfFile(pdf)) missing.push(`Partition PDF illisible ou absente : ${song.title}`);
+    if (song.partition_url) {
+      const external = await fetchExternalPdf(song.partition_url);
+      if (external) continue;
+    }
+    missing.push(`Partition PDF absente, illisible ou inaccessible : ${song.title}`);
   }
   return missing;
 }
 
-app.post('/api/preparations/:id/export', (req, res) => {
+function lyricsToDocxParagraphs(lyrics) {
+  const text = String(lyrics || '').replace(/\r\n?/g, '\n').trim();
+  if (!text) return [new Paragraph('Paroles inexistantes')];
+
+  return text.split(/\n[ \t]*\n+/).filter(stanza => stanza.trim()).map(stanza => {
+    const runs = stanza.split('\n').map((line, index) => (
+      index === 0 ? new TextRun(line) : new TextRun({ text: line, break: 1 })
+    ));
+    return new Paragraph({ children: runs, spacing: { after: 240 } });
+  });
+}
+
+app.post('/api/preparations/:id/export', async (req, res) => {
   const row = db.prepare('SELECT * FROM preparations WHERE id = ?').get(req.params.id);
   if (!row) return sendError(res, 404, 'Préparation introuvable.');
   const selection = JSON.parse(row.selection_json || '[]');
-  const missingFiles = validateExport(selection);
+  const missingFiles = await validateExport(selection);
   if (missingFiles.length) return sendError(res, 422, 'Export impossible : fichiers requis manquants ou illisibles.', { missing_files: missingFiles });
-
-  const categories = db.prepare('SELECT * FROM categories WHERE active = 1 ORDER BY sort_order').all();
-  const missingRequired = categories.filter(c => c.kind === 'principal' && !selection.some(item => item.category_id === c.id))
-    .map(c => c.name);
 
   const archive = new ZipArchive({ zlib: { level: 9 } });
   res.setHeader('Content-Type', 'application/zip');
-  res.setHeader('Content-Disposition', `attachment; filename="messe-${row.mass_date || 'sans-date'}.zip"`);
+  const date = String(row.mass_date || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const frenchDate = date ? `${date[3]} ${date[2]} ${date[1]}` : 'sans-date';
+  res.setHeader('Content-Disposition', `attachment; filename="Messe ${frenchDate}.zip"`);
   archive.on('error', error => sendError(res, 500, `Erreur lors de la génération du ZIP : ${error.message}`));
   archive.pipe(res);
 
-  selection.forEach((item, index) => {
+  for (let index = 0; index < selection.length; index++) {
+    const item = selection[index];
     const song = db.prepare('SELECT * FROM songs WHERE id = ?').get(item.song_id);
-    if (!song) return;
+    if (!song) continue;
     const safeTitle = song.title.replace(/[<>:"/\\|?*\u0000-\u001F]/g, '-').trim();
-    const pdf = path.join(storageDirectory, song.pdf_filename);
-    archive.file(pdf, { name: `${String(index + 1).padStart(2, '0')} - ${safeTitle}.pdf` });
-  });
+    if (song.pdf_filename) {
+      const pdf = path.join(storageDirectory, song.pdf_filename);
+      if (isReadablePdfFile(pdf)) archive.file(pdf, { name: `${String(index + 1).padStart(2, '0')} - ${safeTitle}.pdf` });
+    } else if (song.partition_url) {
+      const buffer = await fetchExternalPdf(song.partition_url);
+      if (buffer) archive.append(buffer, { name: `${String(index + 1).padStart(2, '0')} - ${safeTitle}.pdf` });
+    }
+  }
 
   const paragraphs = [
     new Paragraph({ text: `Préparation de messe — ${row.title}`, heading: HeadingLevel.TITLE }),
     new Paragraph({ text: `Date : ${row.mass_date || 'Non renseignée'}` }),
   ];
-  const txtLines = [`Préparation de messe — ${row.title}`, `Date : ${row.mass_date || 'Non renseignée'}`, ''];
-  if (missingRequired.length) {
-    paragraphs.push(new Paragraph({ children: [new TextRun({ text: 'Catégories obligatoires sans chant : ', bold: true }), new TextRun(missingRequired.join(', '))] }));
-  }
   selection.forEach((item, index) => {
     const song = db.prepare('SELECT s.*, c.name AS category_name FROM songs s JOIN categories c ON c.id = s.category_id WHERE s.id = ?').get(item.song_id);
     if (!song) return;
-    paragraphs.push(new Paragraph({ text: `${index + 1}. ${song.category_name} — ${song.title}`, heading: HeadingLevel.HEADING_2 }));
-    paragraphs.push(new Paragraph(song.lyrics || 'Paroles inexistantes'));
-    txtLines.push(`${index + 1}. ${song.category_name} — ${song.title}`, song.lyrics || 'Paroles inexistantes', '');
+    const authorLine = song.author ? ` — ${song.author}` : '';
+    paragraphs.push(new Paragraph({ text: `${index + 1}. ${song.category_name} — ${song.title}${authorLine}`, heading: HeadingLevel.HEADING_2 }));
+    paragraphs.push(...lyricsToDocxParagraphs(song.lyrics));
   });
   const doc = new Document({ sections: [{ children: paragraphs }] });
   Packer.toBuffer(doc).then(buffer => {
     archive.append(buffer, { name: 'Paroles.docx' });
-    archive.append(Buffer.from(txtLines.join('\n'), 'utf8'), { name: 'Paroles.txt' });
-    archive.append(Buffer.from(missingRequired.length ? `Catégories obligatoires sans chant : ${missingRequired.join(', ')}\n` : '', 'utf8'), { name: 'Alertes.txt' });
     archive.finalize();
   }).catch(error => sendError(res, 500, `Erreur DOCX : ${error.message}`));
 });

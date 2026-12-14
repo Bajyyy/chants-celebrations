@@ -42,7 +42,7 @@ Hors périmètre : comptes individuels, profils personnels, favoris individuels,
 
 L’application est destinée à être accessible depuis Internet. HTTPS est obligatoire en production. Le serveur ne doit pas exposer directement la base de données, le système de fichiers, les ports internes ou les outils d’administration du NAS. Les entrées sont validées côté serveur, les fichiers sont servis par des routes contrôlées et les secrets ne sont jamais versionnés.
 
-Le partage des préparations est volontairement public : aucun secret de partage ni permission par utilisateur ne sont requis. L’interface doit expliquer qu’une préparation ne contient pas de données personnelles et qu’un lien peut être transmis à d’autres personnes.
+Le partage des préparations est volontairement public : aucun secret de partage ni permission par utilisateur ne sont requis. L’avertissement détaillé initialement prévu sur la page de préparation est retiré de l’interface ; les possibilités de consulter, modifier et supprimer les préparations communes restent inchangées.
 
 ## 3. Hébergement et fonctionnement
 

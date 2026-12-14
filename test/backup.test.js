@@ -15,6 +15,7 @@ test('la sauvegarde et la restauration couvrent la base et les partitions avec u
   const archivePath = path.join(backupDirectory, 'known-good.zip');
   const databasePath = path.join(dataDirectory, 'application.sqlite');
   const pdfPath = path.join(storageDirectory, 'fixture.pdf');
+  const extraStoragePath = path.join(storageDirectory, 'not-in-backup.txt');
   const pdf = Buffer.from('%PDF-1.4\nbackup fixture\n%%EOF\n');
 
   try {
@@ -38,6 +39,7 @@ test('la sauvegarde et la restauration couvrent la base et les partitions avec u
     fs.writeFileSync(databasePath, Buffer.from(mutated.export()));
     mutated.close();
     fs.writeFileSync(pdfPath, Buffer.from('overwritten'));
+    fs.writeFileSync(extraStoragePath, 'remove on restore');
 
     const restored = await restoreBackup({
       archivePath,
@@ -48,6 +50,7 @@ test('la sauvegarde et la restauration couvrent la base et les partitions avec u
     assert.equal(restored.restoredPartitions, 1);
     assert.ok(fs.existsSync(restored.safetyBackup));
     assert.deepEqual(fs.readFileSync(pdfPath), pdf);
+    assert.equal(fs.existsSync(extraStoragePath), false);
 
     const restoredDatabase = new SQL.Database(fs.readFileSync(databasePath));
     assert.deepEqual(restoredDatabase.exec('SELECT id, title FROM songs')[0].values, [['original', 'Original']]);

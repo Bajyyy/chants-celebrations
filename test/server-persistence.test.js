@@ -7,6 +7,7 @@ import path from 'node:path';
 import net from 'node:net';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
+import unzipper from 'unzipper';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -94,6 +95,7 @@ test('le démarrage, l’authentification, les fichiers et les sessions persiste
     form.set('title', 'Persistance café');
     form.set('category_id', 'chant-entree');
     form.set('audio_url', 'https://audio.example.org/chant');
+    form.set('lyrics', 'Refrain:\nLouez le Seigneur\n\nCouplet 1:\nLe premier couplet\n\nCouplet 2:\nLe deuxième couplet');
     form.set('pdf', new Blob(['%PDF-1.4\nfixture\n%%EOF\n'], { type: 'application/pdf' }), 'fixture.pdf');
     const createdSongResponse = await request('/api/songs', {
       method: 'POST',
@@ -130,7 +132,32 @@ test('le démarrage, l’authentification, les fichiers et les sessions persiste
 
     const exported = await afterRestart(`/api/preparations/${preparation.id}/export`, { method: 'POST' });
     assert.equal(exported.status, 200);
-    assert.equal(Buffer.from(await exported.arrayBuffer()).subarray(0, 2).toString('ascii'), 'PK');
+    const exportBuffer = Buffer.from(await exported.arrayBuffer());
+    assert.equal(exportBuffer.subarray(0, 2).toString('ascii'), 'PK');
+    const exportArchive = await unzipper.Open.buffer(exportBuffer);
+    const lyricsFile = exportArchive.files.find(file => file.path === 'Paroles.docx');
+    assert.ok(lyricsFile);
+    const docxArchive = await unzipper.Open.buffer(await lyricsFile.buffer());
+    const documentFile = docxArchive.files.find(file => file.path === 'word/document.xml');
+    assert.ok(documentFile);
+    const documentXml = (await documentFile.buffer()).toString('utf8');
+    const paragraphXml = [...documentXml.matchAll(/<w:p(?:\s[^>]*)?>([\s\S]*?)<\/w:p>/g)]
+      .map(([, paragraph]) => paragraph);
+    const paragraphs = paragraphXml.map(paragraph => (
+      [...paragraph.matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g)]
+        .map(([, text]) => text)
+        .join('')
+    ));
+    assert.ok(paragraphs.includes('Refrain:Louez le Seigneur'));
+    assert.ok(paragraphs.includes('Couplet 1:Le premier couplet'));
+    assert.ok(paragraphs.includes('Couplet 2:Le deuxième couplet'));
+    assert.ok((documentXml.match(/<w:br\b/g) || []).length >= 3);
+    const stanzaParagraphs = paragraphXml.filter((paragraph, index) => (
+      ['Refrain:Louez le Seigneur', 'Couplet 1:Le premier couplet', 'Couplet 2:Le deuxième couplet']
+        .includes(paragraphs[index])
+    ));
+    assert.equal(stanzaParagraphs.length, 3);
+    for (const paragraph of stanzaParagraphs) assert.match(paragraph, /<w:spacing\b[^>]*w:after="240"/);
     const backup = await afterRestart('/api/maintenance/backup', { headers: { cookie } });
     assert.equal(backup.status, 200);
     assert.equal(Buffer.from(await backup.arrayBuffer()).subarray(0, 2).toString('ascii'), 'PK');
@@ -146,11 +173,14 @@ test('le démarrage, l’authentification, les fichiers et les sessions persiste
     const missingPartitionPath = path.join(directories.storage, song.pdf_filename);
     fs.rmSync(missingPartitionPath);
     assert.equal((await afterRestart(`/api/songs?q=${encodeURIComponent(song.title)}`)).status, 200);
-    assert.equal((await (await afterRestart(`/api/songs?q=${encodeURIComponent(song.title)}`)).json())
-      .some(item => item.id === song.id), false);
-    assert.equal((await afterRestart(`/api/songs/${song.id}`)).status, 404);
+    const missingPartitionSongs = await (await afterRestart(`/api/songs?q=${encodeURIComponent(song.title)}`)).json();
+    assert.equal(missingPartitionSongs.some(item => item.id === song.id && item.has_partition === false), true);
+    const missingPartitionSong = await afterRestart(`/api/songs/${song.id}`);
+    assert.equal(missingPartitionSong.status, 200);
+    assert.equal((await missingPartitionSong.json()).has_partition, false);
     const selection = await (await afterRestart('/api/liturgy/selection?date=2026-12-06')).json();
-    assert.equal(selection.categories.flatMap(category => category.songs).some(item => item.id === song.id), false);
+    assert.equal(selection.categories.flatMap(category => category.songs)
+      .some(item => item.id === song.id && item.has_partition === false), true);
     const blockedExport = await afterRestart(`/api/preparations/${preparation.id}/export`, { method: 'POST' });
     assert.equal(blockedExport.status, 422);
 

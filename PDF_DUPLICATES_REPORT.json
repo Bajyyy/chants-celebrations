@@ -1,0 +1,1215 @@
+{
+  "generatedAt": "2026-12-13T19:25:48.839Z",
+  "summary": {
+    "validPdfFiles": 226,
+    "distinctContents": 180,
+    "duplicateContentGroups": 38,
+    "duplicateExtraFiles": 46,
+    "preexistingOnlyGroups": 37,
+    "groupsIncludingNewDownload": 1,
+    "newDownloads": 86,
+    "newDownloadsMatchingExistingContent": 1,
+    "newDownloadHashesDistinct": 86,
+    "existingFilesDeletedOrReplaced": 0
+  },
+  "groups": [
+    {
+      "sha256": "aa5183b33535fef9340171dd79f02a6449eb59d75651f4755c028b3801fc3d4d",
+      "files": [
+        {
+          "filename": "0382ce2e-ed3a-4f7b-b848-3178655cf777.pdf",
+          "sizeBytes": 34167,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "0382ce2e-ed3a-4f7b-b848-3178655cf777",
+              "title": "Ne rentrez pas chez vous comme avant",
+              "categoryId": "chant-entree"
+            }
+          ]
+        },
+        {
+          "filename": "37dd3819-da3e-4fec-b9eb-d43d37d9a871.pdf",
+          "sizeBytes": 34167,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "37dd3819-da3e-4fec-b9eb-d43d37d9a871",
+              "title": "Ne rentrez pas chez vous comme avant",
+              "categoryId": "envoi"
+            }
+          ]
+        },
+        {
+          "filename": "3f5eb4d1-3a99-445b-a9e0-44225d5d1711.pdf",
+          "sizeBytes": 34167,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "3f5eb4d1-3a99-445b-a9e0-44225d5d1711",
+              "title": "Ne rentrez pas chez vous comme avant",
+              "categoryId": "envoi"
+            }
+          ]
+        },
+        {
+          "filename": "cf3f0c1c-c3dd-4160-9a9b-62d5bb444177.pdf",
+          "sizeBytes": 34167,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "cf3f0c1c-c3dd-4160-9a9b-62d5bb444177",
+              "title": "Ne rentrez pas chez vous comme avant",
+              "categoryId": "chant-entree"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "43ce6ec26ab87cea678878250686efb445c8e5a70e1242b8745b1262e97f8403",
+      "files": [
+        {
+          "filename": "04b5cf0f-5c98-4a45-af2d-8f697311c6a8.pdf",
+          "sizeBytes": 476442,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "04b5cf0f-5c98-4a45-af2d-8f697311c6a8",
+              "title": "Jubilez, criez de joie",
+              "categoryId": "chant-entree"
+            }
+          ]
+        },
+        {
+          "filename": "f0c9414f-e163-4cef-8aa4-4d964d334c3c.pdf",
+          "sizeBytes": 476442,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "f0c9414f-e163-4cef-8aa4-4d964d334c3c",
+              "title": "Jubilez, criez de joie",
+              "categoryId": "envoi"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "7d0fbfb6c74cc2cf2b28b2fa13c67b5d65eccfe3c05bcadc38148d82955711fa",
+      "files": [
+        {
+          "filename": "0b6b45fe-bbc6-4057-ab64-320d66be5b15.pdf",
+          "sizeBytes": 65832,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "0b6b45fe-bbc6-4057-ab64-320d66be5b15",
+              "title": "Il est temps de quitter vos tombeaux",
+              "categoryId": "envoi"
+            }
+          ]
+        },
+        {
+          "filename": "9910f9d9-34f1-4c7f-affe-b38224feb5e0.pdf",
+          "sizeBytes": 65832,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "9910f9d9-34f1-4c7f-affe-b38224feb5e0",
+              "title": "Il est temps de quitter vos tombeaux",
+              "categoryId": "chant-entree"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "6fdf54c0bcad9327d6aa4c0daaecea783463cab02661dea10020a180c4f7bd31",
+      "files": [
+        {
+          "filename": "0bd2331b-4704-4fd5-ac78-0dea7b851312.pdf",
+          "sizeBytes": 69567,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "0bd2331b-4704-4fd5-ac78-0dea7b851312",
+              "title": "Un ami",
+              "categoryId": "chant-entree"
+            }
+          ]
+        },
+        {
+          "filename": "38d4deb8-110b-450d-abcc-ac7c13d157e9.pdf",
+          "sizeBytes": 69567,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "38d4deb8-110b-450d-abcc-ac7c13d157e9",
+              "title": "Un ami",
+              "categoryId": "envoi"
+            }
+          ]
+        },
+        {
+          "filename": "5d54cd15-2022-44e8-b2f3-bb2682b46bd9.pdf",
+          "sizeBytes": 69567,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "5d54cd15-2022-44e8-b2f3-bb2682b46bd9",
+              "title": "Un ami",
+              "categoryId": "envoi"
+            }
+          ]
+        },
+        {
+          "filename": "dae489e5-42af-4765-b263-7b02e3744f67.pdf",
+          "sizeBytes": 69567,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "dae489e5-42af-4765-b263-7b02e3744f67",
+              "title": "Un ami",
+              "categoryId": "chant-entree"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "11025db3dcd45995c1bc42d04be3882e04ff6ce25f60b0100c176950b92fae58",
+      "files": [
+        {
+          "filename": "0e513118-07c7-4073-b1c6-920eed82e3ec.pdf",
+          "sizeBytes": 14901,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "0e513118-07c7-4073-b1c6-920eed82e3ec",
+              "title": "Le sel de la paix",
+              "categoryId": "chant-entree"
+            }
+          ]
+        },
+        {
+          "filename": "d25e7484-07c7-4afc-8bce-c70897d7a0d8.pdf",
+          "sizeBytes": 14901,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "d25e7484-07c7-4afc-8bce-c70897d7a0d8",
+              "title": "Le sel de la paix",
+              "categoryId": "envoi"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "53ff8a91d74952a7ca9d0791fe3879abf6e0e8ca211b86c5c7926b11985e957a",
+      "files": [
+        {
+          "filename": "10a170a6-3449-485d-9f1b-83b39629580a.pdf",
+          "sizeBytes": 188191,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "10a170a6-3449-485d-9f1b-83b39629580a",
+              "title": "Il faut préparer le chemin",
+              "categoryId": "envoi"
+            }
+          ]
+        },
+        {
+          "filename": "47b891a5-0774-43a4-8e2e-1328f4803161.pdf",
+          "sizeBytes": 188191,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "47b891a5-0774-43a4-8e2e-1328f4803161",
+              "title": "Il faut préparer le chemin",
+              "categoryId": "chant-entree"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "c777e2c70a1398822abe5c35b5d6b969e43aee173c40beef7c48d41175b04ce6",
+      "files": [
+        {
+          "filename": "1133f542-6bae-4b87-98b4-9afdb44bb341.pdf",
+          "sizeBytes": 33346,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "1133f542-6bae-4b87-98b4-9afdb44bb341",
+              "title": "Comme un appel",
+              "categoryId": "envoi"
+            }
+          ]
+        },
+        {
+          "filename": "89ea12d6-3047-46a1-b36f-5aa6ceacae14.pdf",
+          "sizeBytes": 33346,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "89ea12d6-3047-46a1-b36f-5aa6ceacae14",
+              "title": "Comme un appel",
+              "categoryId": "chant-entree"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "224dd5f5120aa5f639c8f24ec2b0b685e0a9ca604a49ebdc9addf0d0d9be3211",
+      "files": [
+        {
+          "filename": "2411b760-2558-460a-a801-a43db95ccced.pdf",
+          "sizeBytes": 694611,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "2411b760-2558-460a-a801-a43db95ccced",
+              "title": "Que ma bouche chante ta louange",
+              "categoryId": "chant-entree"
+            }
+          ]
+        },
+        {
+          "filename": "da805f4d-49cc-4e06-942d-508d171833c3.pdf",
+          "sizeBytes": 694611,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "da805f4d-49cc-4e06-942d-508d171833c3",
+              "title": "Que ma bouche chante ta louange",
+              "categoryId": "envoi"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "4ef7ea086667f0af68f87fc01dedba094211559657e9091d0e63aae665d4dcf2",
+      "files": [
+        {
+          "filename": "2ab1cf8f-d360-43db-9730-08a77e32110f.pdf",
+          "sizeBytes": 2254410,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "2ab1cf8f-d360-43db-9730-08a77e32110f",
+              "title": "Brûle en moi",
+              "categoryId": "envoi"
+            }
+          ]
+        },
+        {
+          "filename": "2df2962d-fdeb-40ee-9608-f2331b05e936.pdf",
+          "sizeBytes": 2254410,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "2df2962d-fdeb-40ee-9608-f2331b05e936",
+              "title": "Brûle en moi",
+              "categoryId": "chant-entree"
+            }
+          ]
+        },
+        {
+          "filename": "547df37d-04a3-488c-8499-087bbf05ee2b.pdf",
+          "sizeBytes": 2254410,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "547df37d-04a3-488c-8499-087bbf05ee2b",
+              "title": "Brûle en moi",
+              "categoryId": "envoi"
+            }
+          ]
+        },
+        {
+          "filename": "6d05d13e-826e-4879-812e-cd5f82c3a8e6.pdf",
+          "sizeBytes": 2254410,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "6d05d13e-826e-4879-812e-cd5f82c3a8e6",
+              "title": "Brûle en moi",
+              "categoryId": "chant-entree"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "784f38a5ec33d534c36f5439e697b9133dcb29f3c95a400470067a5445f60ed6",
+      "files": [
+        {
+          "filename": "2aead24d-2b5a-4213-99b0-469132bd4f9b.pdf",
+          "sizeBytes": 286369,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "2aead24d-2b5a-4213-99b0-469132bd4f9b",
+              "title": "Au puits de la rencontre",
+              "categoryId": "chant-entree"
+            }
+          ]
+        },
+        {
+          "filename": "8199e2f6-455f-47d1-adf9-939785871ddc.pdf",
+          "sizeBytes": 286369,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "8199e2f6-455f-47d1-adf9-939785871ddc",
+              "title": "Au puits de la rencontre",
+              "categoryId": "envoi"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "320eceea7dc9ae24b20ae806562d553f7c31344cab543bdb10d6c1e9510afc76",
+      "files": [
+        {
+          "filename": "2bd82a02-49f6-46e7-a270-472ffb821745.pdf",
+          "sizeBytes": 828603,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "2bd82a02-49f6-46e7-a270-472ffb821745",
+              "title": "Des signes de fraternité",
+              "categoryId": "envoi"
+            }
+          ]
+        },
+        {
+          "filename": "ee9fbf33-d02d-4a01-a669-b12e624c621a.pdf",
+          "sizeBytes": 828603,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "ee9fbf33-d02d-4a01-a669-b12e624c621a",
+              "title": "Des signes de fraternité",
+              "categoryId": "chant-entree"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "859dbd51557ade0220215ace846ecd475cbaf3d31cb190fdeea3f861c7e76182",
+      "files": [
+        {
+          "filename": "2eea7e57-70fd-4e31-b29c-da5a00a39485.pdf",
+          "sizeBytes": 370262,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "2eea7e57-70fd-4e31-b29c-da5a00a39485",
+              "title": "Souffle imprévisible",
+              "categoryId": "chant-entree"
+            }
+          ]
+        },
+        {
+          "filename": "493dbca7-e481-4522-b279-ff0e77b01909.pdf",
+          "sizeBytes": 370262,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "493dbca7-e481-4522-b279-ff0e77b01909",
+              "title": "Souffle imprévisible",
+              "categoryId": "envoi"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "7cdf6b0687fb74f2928abe7649ce63ee58ab8f26d865a869cc35ba4c1f5f146e",
+      "files": [
+        {
+          "filename": "2f30344b-a644-4f1c-a92b-16b50bca7915.pdf",
+          "sizeBytes": 22411,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "2f30344b-a644-4f1c-a92b-16b50bca7915",
+              "title": "Notre Père - Nikolaï Rimsky Korsakov",
+              "categoryId": "notre-pere"
+            }
+          ]
+        },
+        {
+          "filename": "b36b4675-48da-4446-9f0d-570f3889701b.pdf",
+          "sizeBytes": 22411,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "b36b4675-48da-4446-9f0d-570f3889701b",
+              "title": "Notre Père - Nikolaï Rimsky Korsakov",
+              "categoryId": "notre-pere"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "c2400b05b9a467d835785a3ff2083ac9542ff1ab74fb9cbfd9f4465d34ad7bc8",
+      "files": [
+        {
+          "filename": "2fdbe9f9-b52e-4ee3-919d-ba4f7ee74aeb.pdf",
+          "sizeBytes": 45075,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "2fdbe9f9-b52e-4ee3-919d-ba4f7ee74aeb",
+              "title": "Des couleurs sur mon chemin",
+              "categoryId": "envoi"
+            }
+          ]
+        },
+        {
+          "filename": "6e3fde22-b5f2-4f0e-850b-cde22a4b12ff.pdf",
+          "sizeBytes": 45075,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "6e3fde22-b5f2-4f0e-850b-cde22a4b12ff",
+              "title": "Des couleurs sur mon chemin",
+              "categoryId": "chant-entree"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "86093967bb4cd13c6c57440ba3b14f76bfe0e44cf8f681671ac3e99d3954ea16",
+      "files": [
+        {
+          "filename": "34a680cb-e231-4999-bf89-75c32a9ce595.pdf",
+          "sizeBytes": 52632,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "34a680cb-e231-4999-bf89-75c32a9ce595",
+              "title": "Signes par milliers",
+              "categoryId": "chant-entree"
+            }
+          ]
+        },
+        {
+          "filename": "58238c19-ab62-4fe8-a1d9-4a40120dd639.pdf",
+          "sizeBytes": 52632,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "58238c19-ab62-4fe8-a1d9-4a40120dd639",
+              "title": "Signes par milliers",
+              "categoryId": "envoi"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "1a20b5772911cd88a802e557482c3b58ed40bd1b4988ac245d15e26f00a42e60",
+      "files": [
+        {
+          "filename": "352cc3c0-ca39-40be-a6d4-dee6511fe13e.pdf",
+          "sizeBytes": 196332,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "352cc3c0-ca39-40be-a6d4-dee6511fe13e",
+              "title": "Clameurs",
+              "categoryId": "envoi"
+            }
+          ]
+        },
+        {
+          "filename": "84e55fa1-0018-4bec-ba09-6a5357e9c572.pdf",
+          "sizeBytes": 196332,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "84e55fa1-0018-4bec-ba09-6a5357e9c572",
+              "title": "Clameurs",
+              "categoryId": "chant-entree"
+            }
+          ]
+        },
+        {
+          "filename": "b5c82ab8-9af3-42e6-93fa-74c904dd7636.pdf",
+          "sizeBytes": 196332,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "b5c82ab8-9af3-42e6-93fa-74c904dd7636",
+              "title": "Clameurs",
+              "categoryId": "chant-entree"
+            }
+          ]
+        },
+        {
+          "filename": "c512ea7a-fb20-43f9-977c-cb9403a51fe2.pdf",
+          "sizeBytes": 196332,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "c512ea7a-fb20-43f9-977c-cb9403a51fe2",
+              "title": "Clameurs",
+              "categoryId": "envoi"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "a2a98e6bf9d4e4815caaafd4a408443648dbe911f13f860c23accd54aa0df4ea",
+      "files": [
+        {
+          "filename": "3771634c-7e18-4f35-8fca-50486848405d.pdf",
+          "sizeBytes": 32052,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "3771634c-7e18-4f35-8fca-50486848405d",
+              "title": "Prêtre, prophète et Roi",
+              "categoryId": "chant-entree"
+            }
+          ]
+        },
+        {
+          "filename": "494e9969-1bc0-4a12-a85e-ef32b17a4fa6.pdf",
+          "sizeBytes": 32052,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "494e9969-1bc0-4a12-a85e-ef32b17a4fa6",
+              "title": "Prêtre, prophète et Roi",
+              "categoryId": "envoi"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "ac38e70e3d07ea5d76706faf5c3382973c5562ed822855b1aabc83016c5b2bba",
+      "files": [
+        {
+          "filename": "3f311c64-47be-4f28-99e4-d7aef6d3b92d.pdf",
+          "sizeBytes": 41474,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "3f311c64-47be-4f28-99e4-d7aef6d3b92d",
+              "title": "Je sais que tu veux mon bonheur",
+              "categoryId": "envoi"
+            }
+          ]
+        },
+        {
+          "filename": "f6494ad6-43c5-4c93-a866-fb69f3aa3169.pdf",
+          "sizeBytes": 41474,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "f6494ad6-43c5-4c93-a866-fb69f3aa3169",
+              "title": "Je sais que tu veux mon bonheur",
+              "categoryId": "chant-entree"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "3c69df33d7bd439eefd6b187e1d45eaeb148044da310fc5d38479064889c22c2",
+      "files": [
+        {
+          "filename": "41dea4ec-b76b-4396-bd08-17a35e1c7ffe.pdf",
+          "sizeBytes": 553625,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "41dea4ec-b76b-4396-bd08-17a35e1c7ffe",
+              "title": "Allez, pars",
+              "categoryId": "chant-entree"
+            }
+          ]
+        },
+        {
+          "filename": "6d5a0ada-e3f9-48e8-9673-6d1cbf57ecfe.pdf",
+          "sizeBytes": 553625,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "6d5a0ada-e3f9-48e8-9673-6d1cbf57ecfe",
+              "title": "Allez, pars",
+              "categoryId": "envoi"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "085a46c960fd49b2be5bee0ece603a5cf32011e04716205c82201d771d9eb29e",
+      "files": [
+        {
+          "filename": "48fceb6b-80e5-46d5-9b07-14199f3cf10f.pdf",
+          "sizeBytes": 16809,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "48fceb6b-80e5-46d5-9b07-14199f3cf10f",
+              "title": "La paix soit avec nous",
+              "categoryId": "agneau-dieu"
+            }
+          ]
+        },
+        {
+          "filename": "b42f078a-e277-4a8b-9a94-11b5460bd87f.pdf",
+          "sizeBytes": 16809,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "b42f078a-e277-4a8b-9a94-11b5460bd87f",
+              "title": "La paix soit avec nous",
+              "categoryId": "agneau-dieu"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "f67137fd3ce1490a7ded10295c639871bd31412e71a63fc80f437cdd332027c1",
+      "files": [
+        {
+          "filename": "4db6a63a-2bbb-4944-afec-c10160d32288.pdf",
+          "sizeBytes": 45869,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "4db6a63a-2bbb-4944-afec-c10160d32288",
+              "title": "Des milliards de chemins",
+              "categoryId": "envoi"
+            }
+          ]
+        },
+        {
+          "filename": "6a265901-d1c3-49aa-9d3e-66b9eadaa038.pdf",
+          "sizeBytes": 45869,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "6a265901-d1c3-49aa-9d3e-66b9eadaa038",
+              "title": "Des milliards de chemins",
+              "categoryId": "chant-entree"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "9993778708395ee36ea742d1d89422c4394fe2be9bd593c3e104123ff833dc05",
+      "files": [
+        {
+          "filename": "66f77bf8-e756-46d9-b428-51bd2b208138.pdf",
+          "sizeBytes": 1722321,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "66f77bf8-e756-46d9-b428-51bd2b208138",
+              "title": "Vivre ensemble",
+              "categoryId": "chant-entree"
+            }
+          ]
+        },
+        {
+          "filename": "e61f73b8-b64d-4713-8e74-18c6f9253134.pdf",
+          "sizeBytes": 1722321,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "e61f73b8-b64d-4713-8e74-18c6f9253134",
+              "title": "Vivre ensemble",
+              "categoryId": "envoi"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "5c5e4780d4c1e81ae985d5dcaefa019d33d6c79b162abfaeda9dce189394f0c0",
+      "files": [
+        {
+          "filename": "6b10f6b5-fe4f-4ed6-af11-78cc8480703b.pdf",
+          "sizeBytes": 290766,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "6b10f6b5-fe4f-4ed6-af11-78cc8480703b",
+              "title": "Au soleil de nos rencontres",
+              "categoryId": "envoi"
+            }
+          ]
+        },
+        {
+          "filename": "d37d7493-8741-4a70-97fd-231c855d8f01.pdf",
+          "sizeBytes": 290766,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "d37d7493-8741-4a70-97fd-231c855d8f01",
+              "title": "Au soleil de nos rencontres",
+              "categoryId": "chant-entree"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "57e891185727809878f15b46295f329c36939be6d99aae3baebd14201269fb10",
+      "files": [
+        {
+          "filename": "6cae8115-819f-480e-8d30-9b18f3d7ac48.pdf",
+          "sizeBytes": 63236,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "6cae8115-819f-480e-8d30-9b18f3d7ac48",
+              "title": "Rêve d'un monde",
+              "categoryId": "envoi"
+            }
+          ]
+        },
+        {
+          "filename": "7995d12b-2e9a-4ea2-b05a-4bbe0710dd1c.pdf",
+          "sizeBytes": 63236,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "7995d12b-2e9a-4ea2-b05a-4bbe0710dd1c",
+              "title": "Rêve d'un monde",
+              "categoryId": "chant-entree"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "7f461e9e315d937198179cbe8c3e2a40790a946bdec0d20f893116365d1f9536",
+      "files": [
+        {
+          "filename": "714799e8-ea37-484e-a659-f4a97df0309e.pdf",
+          "sizeBytes": 52223,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "714799e8-ea37-484e-a659-f4a97df0309e",
+              "title": "Que vienne ton règne",
+              "categoryId": "chant-entree"
+            }
+          ]
+        },
+        {
+          "filename": "f35953e8-8179-46c5-b8fd-aa512e23b5ba.pdf",
+          "sizeBytes": 52223,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "f35953e8-8179-46c5-b8fd-aa512e23b5ba",
+              "title": "Que vienne ton règne",
+              "categoryId": "envoi"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "7083fe0b6e38e67f4f5a30c8384abeb1b089115ea0e0dd3146fc9889c21039ad",
+      "files": [
+        {
+          "filename": "7365922a-8a7f-40b9-b371-b02a10b8eafb.pdf",
+          "sizeBytes": 205460,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "7365922a-8a7f-40b9-b371-b02a10b8eafb",
+              "title": "Rendons Gloire à notre Dieu",
+              "categoryId": "chant-entree"
+            }
+          ]
+        },
+        {
+          "filename": "deaaf9e6-1205-417e-a3f9-cc8b079edee2.pdf",
+          "sizeBytes": 205460,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "deaaf9e6-1205-417e-a3f9-cc8b079edee2",
+              "title": "Rendons Gloire à notre Dieu",
+              "categoryId": "envoi"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "8a5138dead7b2c4afeb377f19501343b6463475ee5d95106cf38cce37fcd02d2",
+      "files": [
+        {
+          "filename": "74ab4711-8710-4207-9d90-0c0ff206eb6c.pdf",
+          "sizeBytes": 54196,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "74ab4711-8710-4207-9d90-0c0ff206eb6c",
+              "title": "Avec ma tribu",
+              "categoryId": "chant-entree"
+            }
+          ]
+        },
+        {
+          "filename": "8b5d81e7-3715-431c-9b77-19380db295e6.pdf",
+          "sizeBytes": 54196,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "8b5d81e7-3715-431c-9b77-19380db295e6",
+              "title": "Avec ma tribu",
+              "categoryId": "envoi"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "e3213f5a3eb980b0479f19a3be9766d83d1b878aa69cb1cac3306a9189841f71",
+      "files": [
+        {
+          "filename": "78051b2f-6d91-4605-859c-96ac6caa84e9.pdf",
+          "sizeBytes": 342679,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "78051b2f-6d91-4605-859c-96ac6caa84e9",
+              "title": "comme ses enfants",
+              "categoryId": "chant-entree"
+            }
+          ]
+        },
+        {
+          "filename": "bf0bfde9-7e36-4e40-a643-4a06cf7b739e.pdf",
+          "sizeBytes": 342679,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "bf0bfde9-7e36-4e40-a643-4a06cf7b739e",
+              "title": "comme ses enfants",
+              "categoryId": "envoi"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "b31f8d278d6ef88598d3fbc53b18303cabbe6b76947c1aefe65c2c828261ee44",
+      "files": [
+        {
+          "filename": "7d800477-6b8d-4993-ae74-f98c8737d53f.pdf",
+          "sizeBytes": 84845,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "7d800477-6b8d-4993-ae74-f98c8737d53f",
+              "title": "Je veux te glorifier",
+              "categoryId": "chant-entree"
+            }
+          ]
+        },
+        {
+          "filename": "ba213087-46f5-4901-a17d-de066ee69f7e.pdf",
+          "sizeBytes": 84845,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "ba213087-46f5-4901-a17d-de066ee69f7e",
+              "title": "Je veux te glorifier",
+              "categoryId": "envoi"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "6fa1bff02d302d2a1a16d01097279a4189d06c828235f65a93d18ae7ee2aea8c",
+      "files": [
+        {
+          "filename": "89993cbf-93d2-4866-9af0-ec616fadfd19.pdf",
+          "sizeBytes": 2113863,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "89993cbf-93d2-4866-9af0-ec616fadfd19",
+              "title": "Mets ta joie dans le Seigneur",
+              "categoryId": "envoi"
+            }
+          ]
+        },
+        {
+          "filename": "ca9b576e-8388-4655-9ff4-e857cc56cfa3.pdf",
+          "sizeBytes": 2113863,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "ca9b576e-8388-4655-9ff4-e857cc56cfa3",
+              "title": "Mets ta joie dans le Seigneur",
+              "categoryId": "chant-entree"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "84f7d532b6abb0f1b45a2ffc9295227edc6bac62c4774d1dcc6e00b42911ea49",
+      "files": [
+        {
+          "filename": "8e9af6b8-d525-4368-b44c-aa7f4313b6e7.pdf",
+          "sizeBytes": 90156,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "8e9af6b8-d525-4368-b44c-aa7f4313b6e7",
+              "title": "Qu'exulte tout l'univers",
+              "categoryId": "chant-entree"
+            }
+          ]
+        },
+        {
+          "filename": "acb32136-2ee9-46d0-844d-7fb4b45a9310.pdf",
+          "sizeBytes": 90156,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "acb32136-2ee9-46d0-844d-7fb4b45a9310",
+              "title": "Qu'exulte tout l'univers",
+              "categoryId": "envoi"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "9ed3ba90e8a5a6e3b813e94e112717449aea0439df22821f79c2b5621b6a8ed6",
+      "files": [
+        {
+          "filename": "907b6ce3-8a62-475e-8cde-35b8a259362a.pdf",
+          "sizeBytes": 45364,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "907b6ce3-8a62-475e-8cde-35b8a259362a",
+              "title": "Que vive mon ame à te louer",
+              "categoryId": "chant-entree"
+            }
+          ]
+        },
+        {
+          "filename": "f6523038-17de-477b-9dd0-5daef34db98c.pdf",
+          "sizeBytes": 45364,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "f6523038-17de-477b-9dd0-5daef34db98c",
+              "title": "Que vive mon ame à te louer",
+              "categoryId": "envoi"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "fc7d035e9a484f8d6409d3fa417e98edac0ea7a8736653dd18cfb4be4ffd5dd4",
+      "files": [
+        {
+          "filename": "9ae42648-024d-4d5a-a35d-c27baae954ee.pdf",
+          "sizeBytes": 462259,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "9ae42648-024d-4d5a-a35d-c27baae954ee",
+              "title": "Le vent des prophètes",
+              "categoryId": "chant-entree"
+            }
+          ]
+        },
+        {
+          "filename": "e6a98633-03fb-4930-a950-5db4b203c074.pdf",
+          "sizeBytes": 462259,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "e6a98633-03fb-4930-a950-5db4b203c074",
+              "title": "Le vent des prophètes",
+              "categoryId": "envoi"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "ceaad6731166f000bd7bb3bf1559651d090c0496daecc229e169a3c295d0f6da",
+      "files": [
+        {
+          "filename": "9bf4e7d7-7b29-47a4-afaf-99ef691108ae.pdf",
+          "sizeBytes": 1359647,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "9bf4e7d7-7b29-47a4-afaf-99ef691108ae",
+              "title": "Esprit de lumière, esprit créateur",
+              "categoryId": "envoi"
+            }
+          ]
+        },
+        {
+          "filename": "cb78ea79-f69b-469d-bc7c-f813c44df389.pdf",
+          "sizeBytes": 1359647,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "cb78ea79-f69b-469d-bc7c-f813c44df389",
+              "title": "Esprit de lumière, esprit créateur",
+              "categoryId": "chant-entree"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "aefe1f21b4bc6cc1bbfade18761fe2c5b511363ba31047d6a823aea77b871609",
+      "files": [
+        {
+          "filename": "a5c2d125-155a-4ff9-a7b8-e503a225c1e2.pdf",
+          "sizeBytes": 607347,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "a5c2d125-155a-4ff9-a7b8-e503a225c1e2",
+              "title": "Chantez, priez, célébrez le Seigneur",
+              "categoryId": "envoi"
+            }
+          ]
+        },
+        {
+          "filename": "f6e0678b-dcac-4a6e-8cbf-15f7921d61d1.pdf",
+          "sizeBytes": 607347,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "f6e0678b-dcac-4a6e-8cbf-15f7921d61d1",
+              "title": "Chantez, priez, célébrez le Seigneur",
+              "categoryId": "chant-entree"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "d2a32d74fd2127601b434494f7cfc61c49c57e2b40316ad70768c3177f43587c",
+      "files": [
+        {
+          "filename": "ce3ee41b-d71d-4f8d-bcf2-824fe9e858fe.pdf",
+          "sizeBytes": 62452,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "ce3ee41b-d71d-4f8d-bcf2-824fe9e858fe",
+              "title": "Père, Fils et Saint Esprit",
+              "categoryId": "envoi"
+            }
+          ]
+        },
+        {
+          "filename": "f51e8522-dcc2-4637-8854-691b9c0b9829.pdf",
+          "sizeBytes": 62452,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "f51e8522-dcc2-4637-8854-691b9c0b9829",
+              "title": "Père, Fils et Saint Esprit",
+              "categoryId": "chant-entree"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "d05768ec12d6022dd73beff526506c607ce04865b0f24592942ce8181764f9ff",
+      "files": [
+        {
+          "filename": "ec7883bd-045b-4ab6-b23d-8b9dbebeda1d.pdf",
+          "sizeBytes": 185325,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "ec7883bd-045b-4ab6-b23d-8b9dbebeda1d",
+              "title": "Le monde m'appelle",
+              "categoryId": "envoi"
+            }
+          ]
+        },
+        {
+          "filename": "fea38f82-0106-427a-876e-612fd098fd42.pdf",
+          "sizeBytes": 185325,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "fea38f82-0106-427a-876e-612fd098fd42",
+              "title": "Le monde m'appelle",
+              "categoryId": "chant-entree"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sha256": "cf2457c88509d56d15ac3f68af9847377a9f58c9f7f97437d2f5d9b064c360f0",
+      "files": [
+        {
+          "filename": "fbd00ae3-c9a2-4977-9eb5-dff895ca1671.pdf",
+          "sizeBytes": 129100,
+          "addedThisRun": false,
+          "songs": [
+            {
+              "id": "fbd00ae3-c9a2-4977-9eb5-dff895ca1671",
+              "title": "Anamnèse - Artaud",
+              "categoryId": "anamnese"
+            }
+          ]
+        },
+        {
+          "filename": "source-7b6da02930c812f000335ae4a3c9534f06b3c403fb9bec8ec07a155819376cc3.pdf",
+          "sizeBytes": 129100,
+          "addedThisRun": true,
+          "songs": [
+            {
+              "id": "a6969e24-9296-44af-80de-b1d602d8e148",
+              "title": "Anamnèse entrons dans son Église",
+              "categoryId": "anamnese"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

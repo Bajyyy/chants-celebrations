@@ -1,5 +1,67 @@
 const DAY_MS = 86400000;
 
+export const LITURGICAL_CONTENT = {
+  advent: {
+    title: 'Avent',
+    description: 'L’Avent est un temps d’attente et de préparation à la venue du Christ. Les chants doivent exprimer l’espérance, la veille, la conversion et l’attente du Messie. Il convient de ne pas anticiper pleinement la joie de Noël. Une attention particulière peut être portée à la figure de Marie.',
+    omittedCategories: ['gloria'],
+    prefer: ['attente', 'espérance', 'conversion', 'venue du Messie', 'Marie'],
+    avoid: ['chants de Noël', 'chants de la Nativité', 'chants trop festifs']
+  },
+  christmas: {
+    title: 'Temps de Noël',
+    description: 'Noël célèbre la naissance du Christ, son incarnation et sa manifestation au monde. Les chants doivent exprimer la joie, la lumière, la paix et la venue du Sauveur. Le répertoire peut évoluer selon la fête célébrée : naissance du Christ, Sainte Famille, Épiphanie ou Baptême du Seigneur.',
+    omittedCategories: [],
+    prefer: ['Nativité', 'incarnation', 'lumière', 'joie', 'paix'],
+    avoid: ['chants de Carême', 'chants de pénitence', 'chants de la Passion']
+  },
+  ordinary: {
+    title: 'Temps ordinaire',
+    description: 'Le temps ordinaire célèbre le mystère du Christ dans sa plénitude, son enseignement et sa mission. Les chants doivent être choisis en fonction des lectures du dimanche et de la vie chrétienne.',
+    omittedCategories: [],
+    prefer: ['vie du Christ', 'enseignement', 'mission', 'foi', 'rassemblement de l’Église'],
+    avoid: ['chants de Noël', 'chants de Pâques', 'chants de la Passion sans rapport avec les lectures ou la célébration']
+  },
+  lent: {
+    title: 'Temps du Carême',
+    description: 'Le Carême est un temps de conversion, de pénitence, de prière et de préparation à Pâques. Les chants doivent favoriser le recueillement, le retour à Dieu et la méditation. L’Alléluia est supprimé pendant toute cette période.',
+    omittedCategories: ['gloria', 'alleluia'],
+    prefer: ['conversion', 'repentir', 'miséricorde', 'prière', 'retour à Dieu', 'fragilité humaine'],
+    avoid: ['Alléluia', 'chants de Résurrection', 'chants festifs de Pâques', 'chants de Noël', 'chants d’entrée trop triomphants']
+  },
+  triduum: {
+    title: 'Semaine sainte',
+    description: 'Les célébrations de la Semaine sainte sont particulières et ne suivent pas simplement les règles générales du Carême.',
+    omittedCategories: [],
+    prefer: ['Passion', 'Croix', 'Eucharistie', 'Résurrection', 'lumière'],
+    avoid: ['chants festifs sans rapport avec la célébration']
+  },
+  easter: {
+    title: 'Temps pascal',
+    description: 'Le temps pascal dure cinquante jours, du dimanche de Pâques jusqu’au dimanche de Pentecôte inclus. Il célèbre la Résurrection du Christ, sa victoire sur la mort et la vie nouvelle.',
+    omittedCategories: [],
+    prefer: ['Résurrection', 'vie nouvelle', 'joie', 'victoire du Christ', 'lumière'],
+    avoid: []
+  }
+};
+
+export const CELEBRATION_CONTENT = {
+  'mercredi-des-cendres': { title: 'Mercredi des Cendres', description: 'Cette célébration ouvre le Carême. Les chants doivent exprimer la conversion, le repentir, la miséricorde de Dieu, le retour à Dieu et la fragilité humaine.', omittedCategories: ['gloria', 'alleluia'], prefer: ['conversion', 'repentir', 'miséricorde'] },
+  'sunday-lent-4': { title: 'Dimanche de Laetare', description: 'Le quatrième dimanche du Carême possède un caractère de joie particulière au milieu de cette période de pénitence. Les chants peuvent exprimer cette espérance, sans anticiper pleinement la joie pascale.', omittedCategories: ['gloria', 'alleluia'], prefer: ['espérance', 'joie intérieure', 'conversion'] },
+  'rameaux': { title: 'Dimanche des Rameaux', description: 'Le dimanche des Rameaux célèbre l’entrée de Jésus à Jérusalem et annonce sa Passion. Les chants doivent traduire le passage de l’acclamation joyeuse à la méditation de la souffrance du Christ.', omittedCategories: ['gloria', 'alleluia'], prefer: ['Hosanna', 'Christ Roi', 'entrée à Jérusalem', 'Croix', 'Passion'], avoid: ['chants sans rapport avec la Passion'] },
+  'jeudi-saint': { title: 'Jeudi saint', description: 'Le Jeudi saint célèbre l’institution de l’Eucharistie, l’institution du sacerdoce et le commandement de l’amour fraternel. Les chants doivent mettre particulièrement en valeur le mystère eucharistique, le partage et le service.', omittedCategories: [], prefer: ['Eucharistie', 'Corps et Sang du Christ', 'amour fraternel', 'service', 'partage', 'adoration'] },
+  'vendredi-saint': { title: 'Vendredi saint', description: 'Le Vendredi saint commémore la Passion et la mort du Christ sur la Croix. Il ne s’agit pas d’une messe, mais de la célébration de la Passion du Seigneur. Les chants doivent être sobres et méditatifs.', omittedCategories: ['gloria', 'alleluia'], prefer: ['Passion', 'Croix', 'souffrance du Christ', 'miséricorde', 'impropères'], avoid: ['chants festifs', 'chants célébrant déjà la Résurrection'] },
+  'samedi-saint': { title: 'Vigile pascale', description: 'La Vigile pascale marque le passage des ténèbres à la lumière et célèbre la victoire du Christ sur la mort. Les chants accompagnent la lumière, la Résurrection, les rites baptismaux et l’Eucharistie.', omittedCategories: [], prefer: ['lumière', 'passage', 'Résurrection', 'victoire sur la mort', 'baptême', 'vie nouvelle'] },
+  'paques': { title: 'Pâques', description: 'La fête de Pâques célèbre la Résurrection du Christ. Les chants doivent exprimer la victoire sur la mort et la joie pascale. La séquence Victimae paschali laudes est prévue avant l’Alléluia.', omittedCategories: [], prefer: ['Résurrection', 'victoire sur la mort', 'joie pascale'] },
+  'ascension': { title: 'Ascension', description: 'L’Ascension célèbre la montée du Christ auprès du Père, sa glorification et la mission confiée aux disciples. Privilégier les chants sur l’élévation du Christ, sa gloire et l’envoi en mission.', omittedCategories: [], prefer: ['élévation du Christ', 'gloire', 'mission', 'envoi'] },
+  'pentecote': { title: 'Pentecôte', description: 'La Pentecôte célèbre la venue de l’Esprit Saint et la naissance missionnaire de l’Église. Les chants doivent évoquer l’Esprit Saint, ses dons, sa puissance et son action dans l’Église.', omittedCategories: [], prefer: ['Esprit Saint', 'dons de l’Esprit', 'mission', 'Église'] },
+  'assomption': { title: 'Assomption', description: 'L’Assomption invite à choisir des chants à Marie, à son élévation dans la gloire et à l’espérance de la résurrection.', omittedCategories: [], prefer: ['Marie', 'gloire', 'résurrection', 'espérance'] },
+  'tous-les-saints': { title: 'Toussaint', description: 'La Toussaint invite à choisir des chants sur la sainteté, les saints, la communion des saints et la vie éternelle.', omittedCategories: [], prefer: ['sainteté', 'saints', 'communion des saints', 'vie éternelle'] },
+  'sainte-famille': { title: 'Sainte Famille', description: 'La Sainte Famille invite à choisir des chants sur la famille, l’incarnation et la vie familiale.', omittedCategories: [], prefer: ['famille', 'incarnation', 'vie familiale'] },
+  'epiphanie': { title: 'Épiphanie', description: 'L’Épiphanie célèbre la manifestation du Christ aux nations, symbolisée par les mages.', omittedCategories: [], prefer: ['manifestation du Christ', 'mages', 'nations', 'lumière'] },
+  'bapteme-du-seigneur': { title: 'Baptême du Seigneur', description: 'Le Baptême du Seigneur célèbre le baptême de Jésus et la manifestation de la Trinité.', omittedCategories: [], prefer: ['baptême', 'Jésus', 'Trinité', 'Esprit Saint'] }
+};
+
 function utcDate(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value))) return null;
   const date = new Date(`${value}T12:00:00.000Z`);
@@ -68,6 +130,120 @@ function dateRangeContains(date, start, end) {
 
 function celebration(title, key, rank, nature = 'official') {
   return { title, key, rank, nature, source: 'calendar' };
+}
+
+const OFFICIAL_SOURCES = {
+  gloria: 'PGMR, n° 53 — https://www.vatican.va/roman_curia/congregations/ccdds/documents/rc_con_ccdds_doc_20030317_ordinamento-messale_fr.html#53',
+  alleluia: 'PGMR, n° 62 — https://www.vatican.va/roman_curia/congregations/ccdds/documents/rc_con_ccdds_doc_20030317_ordinamento-messale_fr.html#62',
+  triduum: 'Conférence des évêques de France, Le Triduum pascal selon les rubriques du Missel romain — https://liturgie.catholique.fr/celebrer-dans-le-temps/du-careme-au-temps-pascal/la-semaine-sainte/307220-le-triduum-pascal-selon-les-rubriques-de-la-nouvelle-traduction-du-missel-romain/'
+};
+
+export function getOfficialLiturgicalRules() {
+  return [
+    {
+      id: 'built-in-gloria',
+      title: 'Gloria aux dimanches hors Avent et Carême, solennités et fêtes',
+      nature: 'official',
+      rule_kind: 'liturgical',
+      status: 'recommended',
+      scope: 'Dimanches hors Avent et Carême, solennités et fêtes',
+      reason: 'Le Gloria est chanté ou dit aux dimanches hors Avent et Carême, aux solennités et aux fêtes. Il est omis aux messes ordinaires de l’Avent et du Carême.',
+      source_reference: OFFICIAL_SOURCES.gloria,
+      published: 1,
+      pastoral_validated: 1
+    },
+    {
+      id: 'built-in-alleluia',
+      title: 'Acclamation avant l’Évangile pendant le Carême',
+      nature: 'official',
+      rule_kind: 'liturgical',
+      status: 'recommended',
+      scope: 'Toute célébration du Carême',
+      reason: 'Pendant le Carême, l’Alléluia est remplacé par le verset avant l’Évangile ou un autre chant autorisé. Cette règle concerne l’acclamation à l’Évangile, pas les mots présents dans tout chant.',
+      source_reference: OFFICIAL_SOURCES.alleluia,
+      published: 1,
+      pastoral_validated: 1
+    },
+    {
+      id: 'built-in-triduum',
+      title: 'Célébrations propres du Triduum pascal',
+      nature: 'official',
+      rule_kind: 'liturgical',
+      status: 'recommended',
+      scope: 'Jeudi saint, Vendredi saint, Veillée pascale et Pâques',
+      reason: 'Le Triduum comprend des célébrations distinctes. Le Vendredi saint est la Célébration de la Passion du Seigneur, et non une messe. La Veillée pascale comprend la liturgie de la lumière et l’Exsultet, la liturgie de la Parole, la liturgie baptismale et la liturgie eucharistique.',
+      source_reference: OFFICIAL_SOURCES.triduum,
+      published: 1,
+      pastoral_validated: 1
+    }
+  ];
+}
+
+function builtInRulesForContext(context, categoryId) {
+  const rules = [];
+  const calendarCelebrationKey = context.calendarCelebrationKey || context.celebrationKey;
+  const add = (title, status, reason, source_reference) => rules.push({
+    id: `built-in-${categoryId}-${calendarCelebrationKey || context.season}`,
+    title,
+    nature: 'official',
+    rule_kind: 'liturgical',
+    status,
+    reason,
+    source_reference,
+    scope: calendarCelebrationKey ? `celebration:${calendarCelebrationKey}` : `season:${context.season}`,
+    category_id: categoryId,
+    published: 1,
+    pastoral_validated: 1,
+    built_in: true
+  });
+
+  if (categoryId === 'gloria') {
+    if (calendarCelebrationKey === 'rameaux') {
+      add(
+        'Gloria au Dimanche des Rameaux',
+        'incompatible',
+        'La célébration des Rameaux appartient au dimanche de Carême ; le Gloria n’est pas chanté.',
+        OFFICIAL_SOURCES.gloria
+      );
+    } else if (['advent', 'lent'].includes(context.season) && !context.hasOwnCelebration) {
+      if (context.boundaryUncertain) {
+        add(
+          'Gloria lors d’une transition liturgique',
+          'discouraged',
+          'La date comprend une transition de célébration au cours de la journée. Vérifiez le formulaire célébré : le moteur ne conclut pas à une incompatibilité à partir de la seule date.',
+          OFFICIAL_SOURCES.gloria
+        );
+      } else {
+        add(
+          'Gloria pendant l’Avent ou le Carême',
+          'incompatible',
+          'Le Gloria est omis aux messes ordinaires de l’Avent et du Carême.',
+          OFFICIAL_SOURCES.gloria
+        );
+      }
+    }
+  }
+
+  if (categoryId === 'alleluia' && context.season === 'lent') {
+    add(
+      'Alléluia pendant le Carême',
+      'incompatible',
+      'L’Alléluia de l’acclamation à l’Évangile est omis pendant le Carême. Utilisez le verset avant l’Évangile ou un autre chant autorisé ; aucun verset liturgique n’est inventé par l’application.',
+      OFFICIAL_SOURCES.alleluia
+    );
+  }
+
+  return rules;
+}
+
+export function isRequiredCategory(context, category) {
+  if (category.kind !== 'principal' || context.isMass === false) return false;
+  if (category.id !== 'gloria') return true;
+  const calendarCelebrationKey = context.calendarCelebrationKey || context.celebrationKey;
+  if (calendarCelebrationKey === 'rameaux') return false;
+  if (['jeudi-saint', 'samedi-saint', 'paques', 'epiphanie', 'nativite-du-seigneur'].includes(calendarCelebrationKey)) return true;
+  if (['solemnity', 'feast'].includes(context.observance?.rank)) return true;
+  return context.observance?.rank === 'sunday' && !['advent', 'lent'].includes(context.season);
 }
 
 function fixedCelebration(date) {
@@ -267,6 +443,7 @@ export function getLiturgicalContext(dateText, selectedCelebration = null) {
   const isBoundaryUncertain =
     (season.key === 'triduum' && (dateKey(date) === dateKey(addDays(easter, -3)) || dateKey(date) === dateKey(addDays(easter, -1)))) ||
     (date.getUTCMonth() === 11 && date.getUTCDate() === 24);
+  const calendarCelebrationKey = observance?.key || null;
   const reasons = [];
   if (selectedCelebration) {
     observance = {
@@ -277,14 +454,46 @@ export function getLiturgicalContext(dateText, selectedCelebration = null) {
       source: 'admin',
       id: selectedCelebration.id
     };
-  } else {
-    reasons.push('Le calendrier propre au diocèse et les célébrations locales ne sont pas fournis. Le résultat décrit le calendrier général français ; confirmez les fêtes locales.');
   }
   if (isBoundaryUncertain) {
     reasons.push('Cette date comprend une transition liturgique au cours de la journée ; le contexte précis dépend de l’heure de la célébration.');
   }
 
-  const completeForDate = Boolean(selectedCelebration || (observance && ['solemnity', 'feast', 'triduum'].includes(observance.rank) && !isBoundaryUncertain));
+  const completeForDate = Boolean(selectedCelebration || (
+    observance && ['solemnity', 'feast', 'triduum', 'sunday'].includes(observance.rank) && !isBoundaryUncertain
+  ));
+  const celebrationKey = observance?.key || null;
+  const guidanceKey = calendarCelebrationKey || celebrationKey;
+  const celebrationGuidance = guidanceKey === 'rameaux'
+    ? 'Dimanche des Rameaux et de la Passion : les rubriques propres à la procession et à la Passion s’appliquent ; le Gloria est omis.'
+    : guidanceKey === 'jeudi-saint'
+      ? 'Jeudi saint : la Messe de la Cène du Seigneur ouvre le Triduum ; les rubriques de cette célébration sont propres à ce jour.'
+      : guidanceKey === 'vendredi-saint'
+        ? 'Vendredi saint : Célébration de la Passion du Seigneur, et non une messe. La liturgie comprend la Parole, l’adoration de la Croix et la communion.'
+        : guidanceKey === 'samedi-saint'
+          ? 'Veillée pascale : célébration nocturne comprenant la liturgie de la lumière et l’Exsultet, la liturgie de la Parole, les rites baptismaux et la liturgie eucharistique.'
+          : ['paques', 'ascension', 'pentecote'].includes(guidanceKey)
+            ? 'Solennité du temps pascal : les règles propres à cette célébration prévalent sur les règles saisonnières générales.'
+            : ['nativite-du-seigneur', 'epiphanie'].includes(guidanceKey)
+              ? 'Solennité du Seigneur : le Gloria est prévu ; les chants restent à choisir dans le répertoire disponible.'
+              : '';
+  let centralContent = LITURGICAL_CONTENT[season.key] ? { ...LITURGICAL_CONTENT[season.key] } : null;
+  let contentKey = season.key;
+  if (season.key === 'lent' && sunday?.startsWith('4')) {
+    centralContent = CELEBRATION_CONTENT['sunday-lent-4'];
+    contentKey = 'sunday-lent-4';
+  }
+  if (guidanceKey && CELEBRATION_CONTENT[guidanceKey]) {
+    centralContent = CELEBRATION_CONTENT[guidanceKey];
+    contentKey = guidanceKey;
+  }
+  if (guidanceKey === 'nativite-du-seigneur') centralContent = LITURGICAL_CONTENT.christmas;
+  if (guidanceKey === 'assomption') centralContent = CELEBRATION_CONTENT.assomption;
+  if (guidanceKey === 'tous-les-saints') centralContent = CELEBRATION_CONTENT['tous-les-saints'];
+  if (['solemnity', 'feast'].includes(observance?.rank) &&
+      !['rameaux', 'vendredi-saint', 'mercredi-des-cendres'].includes(guidanceKey)) {
+    centralContent = centralContent ? { ...centralContent, omittedCategories: [] } : centralContent;
+  }
   return {
     date: dateKey(date),
     uncertain: !completeForDate || isBoundaryUncertain,
@@ -294,7 +503,8 @@ export function getLiturgicalContext(dateText, selectedCelebration = null) {
     dateType: observance?.rank === 'solemnity' ? 'Solennité'
       : observance?.rank === 'feast' ? 'Fête'
         : observance?.rank === 'memorial' ? 'Mémoire'
-        : observance?.rank === 'triduum' ? 'Triduum pascal'
+        : observance?.rank === 'triduum' && calendarCelebrationKey === 'vendredi-saint' ? 'Célébration de la Passion du Seigneur (pas une messe)'
+          : observance?.rank === 'triduum' ? 'Triduum pascal'
           : observance?.rank === 'commemoration' ? 'Commémoration'
             : observance?.source === 'admin' && observance.rank === 'exception' ? 'Célébration exceptionnelle'
             : sunday || 'Jour de semaine',
@@ -303,9 +513,18 @@ export function getLiturgicalContext(dateText, selectedCelebration = null) {
     summary: observance?.title || sunday || season.name,
     observance,
     celebration: observance?.source === 'admin' ? observance : null,
-    celebrationKey: observance?.key || null,
+    celebrationKey,
+    calendarCelebrationKey,
     hasOwnCelebration: Boolean(observance?.source === 'admin' || (observance && ['solemnity', 'feast', 'triduum'].includes(observance.rank))),
-    rulesNote: 'Le calendrier calcule les saisons et les principales célébrations du calendrier général français. Les propres diocésains et locaux doivent être ajoutés puis validés par l’administrateur.'
+    isMass: calendarCelebrationKey !== 'vendredi-saint',
+    boundaryUncertain: isBoundaryUncertain,
+    celebrationGuidance,
+    calendarScope: '',
+    contentKey,
+    description: centralContent?.description || '',
+    preferredOrientations: centralContent?.prefer || [],
+    avoidedOrientations: centralContent?.avoid || [],
+    omittedCategories: centralContent?.omittedCategories || []
   };
 }
 
@@ -335,13 +554,15 @@ function ruleAppliesToContext(rule, context) {
 const STATUS_PRIORITY = { recommended: 1, discouraged: 2, incompatible: 3 };
 
 export function evaluateSelection(context, rules, { categoryId, songId = null } = {}) {
-  const applicableRules = rules.filter(rule => {
+  const builtInRules = builtInRulesForContext(context, categoryId);
+  const applicableRules = [...builtInRules, ...rules.filter(rule => {
     if (!ruleAppliesToContext(rule, context)) return false;
+    if ((rule.nature === 'local' || rule.rule_kind === 'recommendation') && !rule.pastoral_validated) return false;
     const hasTarget = Boolean(rule.category_id || rule.song_id);
     if (!hasTarget) return true;
     return (rule.category_id && rule.category_id === categoryId) ||
       (songId && rule.song_id && rule.song_id === songId);
-  });
+  })];
   applicableRules.sort((a, b) => (STATUS_PRIORITY[b.status] || 0) - (STATUS_PRIORITY[a.status] || 0));
   const decision = applicableRules[0] || null;
   return {

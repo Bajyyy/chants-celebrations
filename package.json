@@ -12,7 +12,9 @@
     "test": "node --test",
     "migrate-excel": "node scripts/import-excel.js",
     "backup": "node scripts/backup.js",
-    "restore": "node scripts/restore.js"
+    "restore": "node scripts/restore.js",
+    "repair-pdf-links": "node scripts/repair-pdf-links.js",
+    "verify-pdf-links": "node scripts/verify-pdf-links.js"
   },
   "dependencies": {
     "archiver": "8.0.0",

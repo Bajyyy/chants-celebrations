@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { normalizeLiturgicalTags } from './liturgical-tags.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(__dirname, '..', 'data');
@@ -158,6 +159,9 @@ export async function createDatabase() {
   applyMigration5();
   applyMigration6();
   applyMigration7();
+  applyMigration8();
+  applyMigration9();
+  applyMigration10();
   save();
 }
 
@@ -293,6 +297,167 @@ function applyMigration7() {
   rawDb.run("INSERT INTO migrations (version, applied_at) VALUES (7, CURRENT_TIMESTAMP)");
 }
 
+function applyMigration8() {
+  const migration = rawDb.exec('SELECT version FROM migrations WHERE version = 8')[0]?.values[0]?.[0];
+  if (migration) return;
+
+  const ruleColumns = rawDb.exec('PRAGMA table_info(liturgical_rules)')[0]?.values.map(row => row[1]) || [];
+  if (!ruleColumns.includes('rule_kind')) {
+    rawDb.run("ALTER TABLE liturgical_rules ADD COLUMN rule_kind TEXT NOT NULL DEFAULT 'liturgical'");
+  }
+  if (!ruleColumns.includes('pastoral_validated')) {
+    rawDb.run('ALTER TABLE liturgical_rules ADD COLUMN pastoral_validated INTEGER NOT NULL DEFAULT 0');
+  }
+  rawDb.run(`
+    UPDATE liturgical_rules
+    SET pastoral_validated = 1
+    WHERE published = 1 AND nature = 'local'
+  `);
+
+  rawDb.run(`
+    INSERT OR IGNORE INTO categories (id, name, kind, sort_order, active)
+    VALUES ('chants-scouts', 'Chants scouts', 'bonus', 160, 1)
+  `);
+  rawDb.run(`
+    UPDATE songs SET category_id = 'chants-scouts'
+    WHERE category_id IN ('priere-scout', 'promesse-scout')
+  `);
+  rawDb.run(`
+    UPDATE liturgical_rules SET category_id = 'chants-scouts'
+    WHERE category_id IN ('priere-scout', 'promesse-scout')
+  `);
+
+  const preparations = rawDb.exec('SELECT id, selection_json FROM preparations')[0]?.values || [];
+  const updatePreparation = rawDb.prepare('UPDATE preparations SET selection_json = ? WHERE id = ?');
+  for (const [id, selectionJson] of preparations) {
+    const selection = JSON.parse(selectionJson || '[]');
+    if (!Array.isArray(selection)) throw new Error(`Sélection de préparation invalide pendant la migration 8 : ${id}`);
+    let changed = false;
+    for (const item of selection) {
+      if (item && ['priere-scout', 'promesse-scout'].includes(item.category_id)) {
+        item.category_id = 'chants-scouts';
+        changed = true;
+      }
+    }
+    if (changed) {
+      updatePreparation.bind([JSON.stringify(selection), id]);
+      updatePreparation.step();
+      updatePreparation.reset();
+    }
+  }
+  updatePreparation.free();
+  rawDb.run("DELETE FROM categories WHERE id IN ('priere-scout', 'promesse-scout')");
+
+  const songs = rawDb.exec('SELECT id, liturgical_tags, source_metadata FROM songs')[0]?.values || [];
+  const updateSongTags = rawDb.prepare('UPDATE songs SET liturgical_tags = ?, source_metadata = ? WHERE id = ?');
+  for (const [id, storedTags, sourceMetadata] of songs) {
+    const tags = normalizeLiturgicalTags(storedTags);
+    let metadata = {};
+    if (sourceMetadata) {
+      try {
+        metadata = JSON.parse(sourceMetadata);
+      } catch {
+        metadata = { previousSourceMetadata: sourceMetadata };
+      }
+    }
+    if (!Object.hasOwn(metadata, 'sourceColorMarker') && storedTags &&
+        !storedTags.trim().startsWith('[') && !storedTags.trim().startsWith('{')) {
+      metadata.sourceColorMarker = storedTags;
+    }
+    updateSongTags.bind([JSON.stringify(tags), JSON.stringify(metadata), id]);
+    updateSongTags.step();
+    updateSongTags.reset();
+  }
+  updateSongTags.free();
+
+  rawDb.run(`
+    UPDATE liturgical_rules
+    SET title = 'Gloria pendant l’Avent',
+        status = 'incompatible',
+        reason = 'Le Gloria est omis aux messes ordinaires de l’Avent.',
+        source_reference = 'PGMR, n° 53 — https://www.vatican.va/roman_curia/congregations/ccdds/documents/rc_con_ccdds_doc_20030317_ordinamento-messale_fr.html#53'
+    WHERE id = 'official-gloria-advent' AND published = 0
+  `);
+  rawDb.run(`
+    UPDATE liturgical_rules
+    SET reason = 'Le Gloria est omis aux messes ordinaires du Carême.',
+        source_reference = 'PGMR, n° 53 — https://www.vatican.va/roman_curia/congregations/ccdds/documents/rc_con_ccdds_doc_20030317_ordinamento-messale_fr.html#53'
+    WHERE id = 'official-gloria-lent' AND published = 0
+  `);
+  rawDb.run(`
+    UPDATE liturgical_rules
+    SET reason = 'Pendant le Carême, l’Alléluia est remplacé par le verset avant l’Évangile ou un autre chant autorisé. Cette règle concerne l’acclamation à l’Évangile, pas les mots présents dans tout chant.',
+        source_reference = 'PGMR, n° 62 — https://www.vatican.va/roman_curia/congregations/ccdds/documents/rc_con_ccdds_doc_20030317_ordinamento-messale_fr.html#62'
+    WHERE id = 'official-alleluia-lent' AND published = 0
+  `);
+
+  rawDb.run("INSERT INTO migrations (version, applied_at) VALUES (8, CURRENT_TIMESTAMP)");
+}
+
+function applyMigration9() {
+  const migration = rawDb.exec('SELECT version FROM migrations WHERE version = 9')[0]?.values[0]?.[0];
+  if (migration) return;
+  const columns = rawDb.exec('PRAGMA table_info(songs)')[0]?.values.map(row => row[1]) || [];
+  if (!columns.includes('lyrics_origin')) rawDb.run("ALTER TABLE songs ADD COLUMN lyrics_origin TEXT");
+  if (!columns.includes('lyrics_source_url')) rawDb.run("ALTER TABLE songs ADD COLUMN lyrics_source_url TEXT");
+  if (!columns.includes('lyrics_status')) rawDb.run("ALTER TABLE songs ADD COLUMN lyrics_status TEXT");
+  rawDb.run(`
+    CREATE TABLE IF NOT EXISTS lyrics_lookup_attempts (
+      id TEXT PRIMARY KEY,
+      song_id TEXT NOT NULL,
+      status TEXT NOT NULL,
+      provider TEXT,
+      candidate_url TEXT,
+      detail TEXT,
+      attempted_at TEXT NOT NULL,
+      FOREIGN KEY(song_id) REFERENCES songs(id)
+    )
+  `);
+  rawDb.run("INSERT INTO migrations (version, applied_at) VALUES (9, CURRENT_TIMESTAMP)");
+}
+
+function applyMigration10() {
+  const migration = rawDb.exec('SELECT version FROM migrations WHERE version = 10')[0]?.values[0]?.[0];
+  if (migration) return;
+  const songColumns = rawDb.exec('PRAGMA table_info(songs)')[0]?.values.map(row => row[1]) || [];
+  if (!songColumns.includes('partition_url')) rawDb.run('ALTER TABLE songs ADD COLUMN partition_url TEXT');
+  rawDb.run(`
+    CREATE TABLE IF NOT EXISTS lyrics_lookup_tasks (
+      id TEXT PRIMARY KEY,
+      song_id TEXT NOT NULL UNIQUE,
+      state TEXT NOT NULL DEFAULT 'pending',
+      attempts INTEGER NOT NULL DEFAULT 0,
+      next_run_at TEXT,
+      result_status TEXT,
+      candidate_json TEXT,
+      detail TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY(song_id) REFERENCES songs(id)
+    )
+  `);
+  rawDb.run(`
+    CREATE TABLE IF NOT EXISTS lyrics_lookup_cache (
+      key TEXT PRIMARY KEY,
+      payload TEXT NOT NULL,
+      fetched_at TEXT NOT NULL
+    )
+  `);
+  rawDb.run(`
+    CREATE TABLE IF NOT EXISTS lyrics_lookup_attempts (
+      id TEXT PRIMARY KEY,
+      song_id TEXT NOT NULL,
+      status TEXT NOT NULL,
+      provider TEXT,
+      candidate_url TEXT,
+      detail TEXT,
+      attempted_at TEXT NOT NULL,
+      FOREIGN KEY(song_id) REFERENCES songs(id)
+    )
+  `);
+  rawDb.run("INSERT INTO migrations (version, applied_at) VALUES (10, CURRENT_TIMESTAMP)");
+}
+
 function seedCategories() {
   const categories = [
     ['chant-entree', 'Chant d’entrée', 'principal', 10],
@@ -310,8 +475,7 @@ function seedCategories() {
     ['credo', 'Credo chanté', 'bonus', 130],
     ['action-grace', 'Action de grâce', 'bonus', 140],
     ['notre-pere', 'Notre Père chanté', 'bonus', 150],
-    ['promesse-scout', 'Promesse scoute', 'bonus', 160],
-    ['priere-scout', 'Prière scoute', 'bonus', 170]
+    ['chants-scouts', 'Chants scouts', 'bonus', 160]
   ];
   const statement = rawDb.prepare('INSERT OR IGNORE INTO categories (id, name, kind, sort_order, active) VALUES (?, ?, ?, ?, 1)');
   for (const row of categories) statement.run(row);

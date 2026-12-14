@@ -1,13 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluateSelection, getEasterSunday, getLiturgicalContext, isValidLiturgicalDate } from '../src/liturgy.js';
+import {
+  evaluateSelection,
+  getEasterSunday,
+  getLiturgicalContext,
+  isRequiredCategory,
+  isValidLiturgicalDate
+} from '../src/liturgy.js';
 
 test('les dates représentatives de 2026 sont classées dans le calendrier français', () => {
   const firstAdvent = getLiturgicalContext('2026-11-29');
   assert.equal(firstAdvent.season, 'advent');
   assert.equal(firstAdvent.dateType, '1er dimanche de l’Avent');
   assert.equal(firstAdvent.liturgicalYear, 'B');
-  assert.equal(firstAdvent.uncertain, true);
+  assert.equal(firstAdvent.uncertain, false);
 
   const christmas = getLiturgicalContext('2026-12-25');
   assert.equal(christmas.season, 'christmas');
@@ -69,6 +75,31 @@ test('les fêtes fixes et leur priorité face aux célébrations mobiles sont re
   assert.equal(getLiturgicalContext('2026-05-14').summary, 'Ascension du Seigneur');
 });
 
+test('Gloria, Alléluia et jours propres suivent le rang de la célébration', () => {
+  const gloria = { id: 'gloria', kind: 'principal' };
+  const adventSunday = getLiturgicalContext('2026-12-06');
+  assert.equal(evaluateSelection(adventSunday, [], { categoryId: 'gloria' }).status, 'incompatible');
+  assert.equal(isRequiredCategory(adventSunday, gloria), false);
+
+  const christmas = getLiturgicalContext('2026-12-25');
+  assert.equal(evaluateSelection(christmas, [], { categoryId: 'gloria' }).status, 'recommended');
+  assert.equal(isRequiredCategory(christmas, gloria), true);
+
+  const lentSolemnity = getLiturgicalContext('2026-03-19');
+  assert.equal(lentSolemnity.season, 'lent');
+  assert.equal(lentSolemnity.dateType, 'Solennité');
+  assert.equal(evaluateSelection(lentSolemnity, [], { categoryId: 'gloria' }).status, 'recommended');
+
+  const alleluiaLent = getLiturgicalContext('2026-03-08');
+  const alleluiaEaster = getLiturgicalContext('2026-04-12');
+  assert.equal(evaluateSelection(alleluiaLent, [], { categoryId: 'alleluia' }).status, 'incompatible');
+  assert.equal(evaluateSelection(alleluiaEaster, [], { categoryId: 'alleluia' }).status, 'recommended');
+
+  const goodFriday = getLiturgicalContext('2026-04-03');
+  assert.equal(goodFriday.isMass, false);
+  assert.equal(isRequiredCategory(goodFriday, { id: 'chant-entree', kind: 'principal' }), false);
+});
+
 test('une célébration locale n’est certaine qu’après sélection d’un enregistrement validé', () => {
   const context = getLiturgicalContext('2026-12-06', {
     id: 'local-event',
@@ -91,22 +122,22 @@ test('une date impossible ou mal formée reste incertaine', () => {
 test('le moteur applique uniquement les règles publiées et distingue les trois statuts', () => {
   const context = getLiturgicalContext('2026-12-06');
   const rules = [
-    { id: 'unpublished', published: 0, nature: 'official', status: 'incompatible', scope: 'season:advent', category_id: 'gloria', reason: 'Brouillon' },
-    { id: 'discouraged', published: 1, nature: 'official', status: 'discouraged', scope: 'season:advent', category_id: 'gloria', reason: 'Motif de test' },
-    { id: 'song-incompatible', published: 1, nature: 'local', status: 'incompatible', scope: 'season:advent', song_id: 'song-1', reason: 'Motif chant' },
-    { id: 'recommended', published: 1, nature: 'local', status: 'recommended', scope: 'season:advent', category_id: 'communion', reason: 'Suggestion' }
+    { id: 'unpublished', published: 0, nature: 'official', status: 'incompatible', scope: 'season:advent', category_id: 'communion', reason: 'Brouillon' },
+    { id: 'discouraged', published: 1, nature: 'official', status: 'discouraged', scope: 'season:advent', category_id: 'communion', reason: 'Motif de test' },
+    { id: 'song-incompatible', published: 1, nature: 'local', pastoral_validated: 1, status: 'incompatible', scope: 'season:advent', song_id: 'song-1', reason: 'Motif chant' },
+    { id: 'recommended', published: 1, nature: 'local', pastoral_validated: 1, status: 'recommended', scope: 'season:advent', category_id: 'sanctus', reason: 'Suggestion' }
   ];
 
-  const category = evaluateSelection(context, rules, { categoryId: 'gloria' });
+  const category = evaluateSelection(context, rules, { categoryId: 'communion' });
   assert.equal(category.status, 'discouraged');
   assert.equal(category.incompatible, false);
   assert.equal(category.reason, 'Motif de test');
 
-  const song = evaluateSelection(context, rules, { categoryId: 'gloria', songId: 'song-1' });
+  const song = evaluateSelection(context, rules, { categoryId: 'communion', songId: 'song-1' });
   assert.equal(song.status, 'incompatible');
   assert.equal(song.incompatible, true);
 
-  const recommended = evaluateSelection(context, rules, { categoryId: 'communion' });
+  const recommended = evaluateSelection(context, rules, { categoryId: 'sanctus' });
   assert.equal(recommended.status, 'recommended');
 });
 
@@ -126,14 +157,26 @@ test('une règle propre à une célébration remplace la règle saisonnière', (
   assert.equal(decision.reason, 'Règle de la fête');
 });
 
+test('les contenus centraux donnent les fêtes et catégories omises attendues', () => {
+  assert.deepEqual(getLiturgicalContext('2026-12-06').omittedCategories, ['gloria']);
+  assert.deepEqual(getLiturgicalContext('2026-12-25').omittedCategories, []);
+  assert.deepEqual(getLiturgicalContext('2026-03-08').omittedCategories, ['gloria', 'alleluia']);
+  assert.deepEqual(getLiturgicalContext('2026-04-02').omittedCategories, []);
+  assert.deepEqual(getLiturgicalContext('2026-04-03').omittedCategories, ['gloria', 'alleluia']);
+  assert.match(getLiturgicalContext('2026-08-15').description, /Marie/);
+  assert.match(getLiturgicalContext('2026-11-01').description, /Toussaint|saints/);
+  assert.match(getLiturgicalContext('2026-05-14').description, /Ascension|montée/);
+  assert.match(getLiturgicalContext('2026-05-24').description, /Esprit Saint/);
+});
+
 test('la règle incompatible prévaut sur les règles déconseillée et recommandée', () => {
   const context = getLiturgicalContext('2026-12-06');
   const rules = [
-    { published: 1, status: 'recommended', scope: 'all', category_id: 'gloria', reason: 'Conseil' },
-    { published: 1, status: 'discouraged', scope: 'season:advent', category_id: 'gloria', reason: 'Déconseillé' },
-    { published: 1, status: 'incompatible', scope: 'season:advent', category_id: 'gloria', reason: 'Incompatible' }
+    { published: 1, status: 'recommended', scope: 'all', category_id: 'communion', reason: 'Conseil' },
+    { published: 1, status: 'discouraged', scope: 'season:advent', category_id: 'communion', reason: 'Déconseillé' },
+    { published: 1, status: 'incompatible', scope: 'season:advent', category_id: 'communion', reason: 'Incompatible' }
   ];
-  const decision = evaluateSelection(context, rules, { categoryId: 'gloria' });
+  const decision = evaluateSelection(context, rules, { categoryId: 'communion' });
   assert.equal(decision.status, 'incompatible');
   assert.equal(decision.reason, 'Incompatible');
 });

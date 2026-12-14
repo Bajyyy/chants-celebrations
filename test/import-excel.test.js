@@ -126,17 +126,17 @@ test('l’import réel sait lire les blocs Excel, préserver les doublons et imp
     assert.equal(new Set(records.map(song => song.source_identity)).size, 5);
     assert.equal(records.filter(song => song.title === 'Chant exact' && song.category_id === 'chant-entree').length, 2);
     assert.equal(records.filter(song => song.title === 'Chant exact' && song.category_id === 'envoi').length, 2);
-    assert.equal(records.filter(song => song.title === 'Prière scoute' && song.category_id === 'priere-scout').length, 1);
+    assert.equal(records.filter(song => song.title === 'Prière scoute' && song.category_id === 'chants-scouts').length, 1);
 
     const exactSong = records.find(song => song.title === 'Chant exact' && song.category_id === 'chant-entree');
     assert.equal(exactSong.author, null);
     assert.equal(exactSong.composer, null);
     assert.equal(exactSong.lyrics, null);
-    assert.equal(exactSong.liturgical_tags, '🟢');
+    assert.equal(exactSong.liturgical_tags, '["ordinary"]');
     assert.equal(exactSong.audio_url, 'https://www.youtube.com/watch?v=abc123');
     assert.equal(exactSong.youtube_url, 'https://www.youtube.com/watch?v=abc123');
     const sameSourceForExit = records.find(song =>
-      song.title === 'Chant exact' && song.category_id === 'envoi' && song.liturgical_tags === '🟢'
+      song.title === 'Chant exact' && song.category_id === 'envoi' && song.liturgical_tags === '["ordinary"]'
     );
     assert.equal(sameSourceForExit.source_identity, exactSong.source_identity);
     const sourceMetadata = JSON.parse(exactSong.source_metadata);
@@ -145,7 +145,7 @@ test('l’import réel sait lire les blocs Excel, préserver les doublons et imp
     assert.equal(sourceMetadata.importedCategory, 'Chant d’entrée');
     assert.equal(sourceMetadata.sourceAudioReference, 'https://www.youtube.com/watch?v=abc123');
     assert.ok(fs.existsSync(path.join(storageDirectory, exactSong.pdf_filename)));
-    const externalAudioSong = records.find(song => song.title === 'Chant exact' && song.category_id === 'envoi' && song.liturgical_tags === '🟡');
+    const externalAudioSong = records.find(song => song.title === 'Chant exact' && song.category_id === 'envoi' && song.liturgical_tags === '["easter"]');
     assert.equal(externalAudioSong.audio_url, 'https://www.chantonseneglise.fr/chant/example');
     assert.equal(externalAudioSong.youtube_url, null);
     assert.equal(records.filter(song => song.title === 'PDF invalide').length, 2);

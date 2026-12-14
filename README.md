@@ -4,14 +4,16 @@ Application web responsive pour consulter une bibliothèque de chants, préparer
 
 ## Fonctionnalités
 
+- Interface refondue : navigation latérale rétractable/mobile, préparation directe, bibliothèque en lignes, fiches et administration organisée en sections.
 - Recherche accent-insensible, filtres par catégorie et fiches détaillées avec paroles, partition PDF et lien audio.
+- Accès directs Audio/PDF/Paroles depuis la préparation, la bibliothèque et le récapitulatif; les ressources absentes sont signalées sans lien actif.
 - Préparations partagées par URL : création, enregistrement à chaque étape, réouverture, modification, suppression et gestion des conflits de révision.
 - Calendrier liturgique général français avec saisons, cycles, fêtes et solennités calculables. Les propres locaux inconnus restent signalés comme incertains.
 - Règles administrables avec les statuts recommandé, déconseillé et incompatible; seules les règles publiées sont appliquées.
 - Célébrations exceptionnelles soumises à validation administrative.
-- Export ZIP des partitions disponibles, des paroles DOCX/TXT et des alertes de catégories manquantes.
+- Export ZIP des partitions disponibles et des paroles DOCX/TXT; une catégorie requise manquante déclenche une confirmation dans l’interface.
 - Administration des chants, catégories, contenus, règles, célébrations et mot de passe.
-- Import de la bibliothèque réelle effectué : 251 fiches de chant et 140 partitions certaines. Le détail est dans [IMPORT_REPORT.md](./IMPORT_REPORT.md).
+- Bibliothèque réelle : 251 fiches et 226 PDF locaux valides. Après confirmation des droits, 86 PDF issus du classeur ont été téléchargés et associés à 109 fiches par provenance exacte; 249 chants ont maintenant un PDF local vérifié. Deux liens Excel ne renvoient pas un PDF (contenu non-PDF/JPEG). Voir le [rapport exhaustif](./PDF_LINK_CONTROL_REPORT.md), le [rapport des téléchargements](./PDF_DOWNLOAD_REPORT.md), le [rapport des doublons](./PDF_DUPLICATES_REPORT.md) et le [rapport JSON](./PDF_LINK_CONTROL_REPORT.json).
 - Sauvegardes ZIP contenant la base SQLite et tous les fichiers, avec manifeste SHA-256; restauration contrôlée et copie de sécurité.
 
 ## Technologies et données
@@ -53,7 +55,9 @@ npm run dev
 npm test
 ```
 
-Les tests utilisent des bases et des fichiers temporaires et ne remplacent pas les données de `data/` ou `storage/`.
+Dernière exécution : **25 tests réussis, 0 échec**. La suite couvre l’import, le calendrier, le moteur de règles, les routes, les sessions persistantes, les sauvegardes et restaurations. Une recette navigateur complémentaire a couvert la préparation, la recherche de la bibliothèque réelle, les modales PDF/audio/paroles, la confirmation d’export et l’absence de débordement horizontal. Le build et le redémarrage Docker Compose ont également été vérifiés avec des volumes temporaires isolés.
+
+Les tests utilisent des bases et des fichiers temporaires et ne remplacent pas les données de `data/` ou `storage/`. Le déploiement réel sur QNAP reste à vérifier dans Container Station.
 
 ## Import et rapports
 
@@ -65,7 +69,7 @@ Pour réexaminer les sources sans les modifier ni toucher aux données :
 node scripts\import-excel.js --workbook "import\Index chants de messe (1).xlsx" --pdf-zip "import\Chants-20261126T164817Z-1-001.zip" --report IMPORT_REPORT.json --markdown IMPORT_REPORT.md
 ```
 
-Les 111 fiches sans partition restent dans la base et sont gérables par l’administration; les suggestions de correspondance ne sont pas appliquées. Les originaux Excel et ZIP ne sont jamais modifiés.
+Les fiches sans partition restent gérables par l’administration et visibles avec la ressource PDF désactivée; les suggestions de correspondance ne sont pas appliquées. Les originaux Excel et ZIP ne sont jamais modifiés.
 
 ## Sauvegarde et restauration sous Windows
 
@@ -97,4 +101,4 @@ docker compose logs -f chants-messe
 
 Les volumes hôtes `data/`, `storage/` et `backups/` survivent au remplacement des conteneurs. `docker compose down` ne les supprime pas; ne pas utiliser `down -v` comme procédure de mise à jour.
 
-Les étapes complètes de configuration, HTTPS, sauvegarde, restauration et mise à jour du QNAP sont dans [DEPLOYMENT_QNAP.md](./DEPLOYMENT_QNAP.md). L’état des validations et les limitations sont récapitulés dans [FINAL_VALIDATION.md](./FINAL_VALIDATION.md).
+Les étapes complètes de configuration Docker, HTTPS, sauvegarde, restauration et mise à jour du QNAP sont dans [DEPLOYMENT_QNAP.md](./DEPLOYMENT_QNAP.md). La présentation des dossiers et composants est dans [CODE_STRUCTURE.md](./CODE_STRUCTURE.md). L’état des validations et les limitations sont récapitulés dans [FINAL_VALIDATION.md](./FINAL_VALIDATION.md) et le bilan de la refonte dans [FINAL_REDESIGN_REPORT.md](./FINAL_REDESIGN_REPORT.md).

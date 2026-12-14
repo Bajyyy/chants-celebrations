@@ -8,17 +8,32 @@
 - Partitions PDF sous noms UUID contrôlés dans `storage/`.
 - Image Docker sur `node:22-slim`, plateforme cible `linux/amd64`.
 
+## Interface et navigation
+
+- `public/index.html` fournit le shell commun, la navigation et la boîte de dialogue accessible.
+- `public/styles.css` définit les variables de couleur, les composants partagés et les adaptations responsive.
+- `public/app.js` gère les routes par fragment (`#prepare`, `#library`, `#saved`, `#guide`, `#pedagogy`, `#admin` et fiches chant), les interactions et les appels API.
+- La grille de `main` est alignée au début du contenu afin que les pages, les alertes et les formulaires ne s’étirent pas artificiellement sur la hauteur disponible. Les changements de route ramènent la fenêtre en haut de page.
+- La navigation conserve sa préférence; sans préférence enregistrée, elle démarre repliée sous 1100 px pour préserver l’espace de travail.
+- Les préparations enregistrées sont affichées en lignes avec titre, date de messe, dernière modification et actions alignées; les onglets gardent leurs états accessibles au clavier et aux lecteurs d’écran.
+- Les styles partagés donnent une identité chaude et cohérente aux formulaires, ressources, catégories liturgiques, listes, guides et écrans d’administration, avec des adaptations spécifiques aux petits écrans.
+- `public/liturgical-notices.js` prépare les messages courts d’incompatibilité à partir des catégories et portées de règles fournies par le moteur, sans modifier ses décisions.
+- La navigation est rétractable sur ordinateur/tablette et devient un panneau latéral sur téléphone. L’administration conserve quatre sections : bibliothèque, catégories, règles liturgiques, sécurité et sauvegardes.
+- `public/aelf.js` ne construit l’URL AELF qu’à partir d’une date complète valide; le format utilisé est `/YYYY-MM-DD/france/messe`.
+- La bibliothèque, la sélection et le récapitulatif partagent le rendu des accès directs Audio/PDF/Paroles. Les ressources absentes ne sont pas des liens actifs; la fiche chant présente également leur état.
+
 ## Données principales
 
-- `categories` : catégories principales et bonus, ordre et activation.
-- `songs` : titre, catégorie, liens audio, paroles éventuelles, provenance, statut et nom de PDF (vide si partition absente).
+- `categories` : catégories requises (principales) et facultatives, ordre et activation.
+- `songs` : titre, catégorie, liens audio, paroles éventuelles, provenance, statut, nom de PDF local et URL de partition de secours (`partition_url`).
 - `liturgical_rules` : portée saison/célébration, cible chant/catégorie, statut et publication.
 - `celebrations` : événements datés soumis à validation.
 - `preparations` : date, célébration, sélection ordonnée et numéro de révision.
 - `admins` : hash bcrypt du seul compte administrateur.
 - `admin_sessions` : sessions Express persistées et expirables.
 
-Les migrations versionnées créent et mettent à niveau le schéma. Les noms de chemins de partitions fournis par un client ne sont jamais utilisés : le serveur sert un PDF associé à un identifiant de chant.
+Les migrations versionnées créent et mettent à niveau le schéma. La migration 8 réunit les catégories scoutes, met à jour les références de chants, règles et préparations, puis normalise les marqueurs de temps liturgique tout en gardant leur valeur source. Elle ne fusionne aucune fiche et ne supprime aucune partition. Les noms de chemins de partitions fournis par un client ne sont jamais utilisés : le serveur sert un PDF associé à un identifiant de chant.
+Les temps liturgiques affichés sont dérivés uniquement des métadonnées explicites enregistrées; aucun marqueur inconnu n'est transformé en association.
 
 ## Sécurité
 
@@ -30,9 +45,22 @@ Les migrations versionnées créent et mettent à niveau le schéma. Les noms de
 - Routes d’administration contrôlées côté serveur; origines étrangères rejetées sur les méthodes modificatrices; limitation des tentatives de login; limite de taille pour JSON et fichiers.
 - En-têtes de sécurité CSP, `X-Frame-Options`, `nosniff` et politique de référent. HTTPS de production à terminer sur un proxy inverse de confiance; `TRUST_PROXY=1` correspond à un proxy immédiatement en amont.
 - Les PDF et lecteurs intégrés sont limités à la même origine (`frame-ancestors 'self'`, `SAMEORIGIN`) afin de permettre l’aperçu sans ouvrir l’application à l’inclusion sur d’autres sites.
+- La CSP autorise explicitement les médias HTTP(S) externes pour les liens audio enregistrés; le navigateur peut toujours bloquer une source HTTP lorsqu’elle est intégrée à une page HTTPS.
 - La limitation de login est en mémoire du processus : après redémarrage, son compteur est remis à zéro.
 
 ## Bibliothèque et import
+
+Les liens de partitions issus du classeur sont conservés dans `songs.partition_url` tout en préservant les PDF locaux. `scripts/repair-pdf-links.js` n’associe une ligne que par l’identité source exacte (classeur, feuille, ligne et catégorie), les métadonnées source et le titre normalisé; il n’utilise aucun rapprochement flou. Il produit le détail de chaque ligne dans `IMPORT_PDF_REPAIR_REPORT.json` et `.md`.
+
+`scripts/verify-pdf-links.js` vérifie les signatures des PDF locaux et distants, chaque URL unique et, si `APP_BASE_URL` est défini, chaque route `/api/songs/:id/pdf`. Les rapports `PDF_LINK_CONTROL_REPORT.json` et `.md` détaillent titre, auteur renseigné, URL d’origine, fichier local, état et contrôles. Les sources externes sont conservées sans copie locale lorsque les droits de redistribution ne sont pas établis; l’export ne récupère un PDF externe que si la réponse contient une signature PDF valide.
+
+Après confirmation explicite des droits le 13 décembre 2026, 86 sources Excel vérifiées ont été copiées sous des noms dérivés de leur URL et associées à 109 fiches par leurs identifiants issus de la provenance Excel exacte. Le stockage contient 226 PDF valides; 249 chants ont une association locale vérifiée. Deux liens source ne renvoient pas un PDF et restent en secours externe, sans association locale inventée.
+
+`PDF_DUPLICATES_REPORT.md` et `.json` regroupent les PDF par SHA-256. Les doublons préexistants sont conservés; un nouveau téléchargement identique à un PDF déjà présent est signalé sans écraser l’ancien fichier.
+
+La récupération des paroles utilise une file persistante `lyrics_lookup_tasks`, un historique `lyrics_lookup_attempts` et un cache `lyrics_lookup_cache`. Le worker redémarre automatiquement, reprend les erreurs avec délai exponentiel et ne touche pas aux paroles déjà présentes.
+
+La migration 9 ajoute la provenance des paroles (`lyrics_origin`, `lyrics_source_url`, `lyrics_status`) et une table d’historique des recherches. Aucun fournisseur tiers n’est scrappé automatiquement : les recherches proposées sont des liens externes destinés à une vérification manuelle, conformément aux autorisations des fournisseurs.
 
 `scripts/import-excel.js` lit le classeur fourni et l’archive ZIP sans modifier les originaux. Les catégories source sont traduites par une table explicite; les entrées/sorties peuvent produire deux fiches liées à la même identité source, sans fusionner des chants semblables. Les liens audio HTTP(S) et les métadonnées source sont conservés.
 
@@ -40,9 +68,14 @@ Une partition n’est liée qu’en cas de nom exact, d’association non ambigu
 
 ## Calendrier et règles
 
+- `src/liturgy.js` est la référence centralisée des temps liturgiques, célébrations particulières, textes descriptifs, orientations et catégories omises.
+- Les deux pages publiques de guide sont rendues depuis cette structure versionnée dans le code; elles ne sont plus administrables comme contenus libres.
+- La préparation applique l’état omis directement à la catégorie pour griser, rendre non sélectionnable et afficher « Omis pendant cette période ».
 - Le calendrier général français calcule les saisons à partir de Pâques et du premier dimanche de l’Avent, les cycles A/B/C et les fêtes fixes/mobiles encodées.
 - Le contexte ne déduit pas le propre diocésain ni les célébrations locales absentes; il les signale comme incertains jusqu’à ajout et validation administrative.
-- Le moteur ne tient compte que des règles publiées, distingue les trois statuts, et donne priorité à une incompatibilité lors de l’évaluation.
+- L’interface montre un indicateur concis « Contexte liturgique à confirmer » sans le long paragraphe sur les calendriers diocésains/locaux; les raisons structurées et les calculs du moteur restent conservés.
+- Le moteur ne tient compte que des règles publiées, distingue les trois statuts, et donne priorité à une incompatibilité lors de l’évaluation. L’interface résume les incompatibilités par catégorie et selon la portée effective de la règle (temps, célébration ou contexte général), sans exposer la liste des titres écartés.
+- Le guide éditorial explique les règles mais n'est jamais interprété par le moteur. Seules les règles structurées publiées alimentent les avertissements et recommandations; les règles locales et recommandations requièrent une validation pastorale.
 - Les règles initiales associées à l’IGMR sont des brouillons et doivent être validées avant publication.
 
 Références : calendrier AELF France 2026 et Présentation générale du Missel romain (IGMR 53 et 62), détaillés dans le code des règles et les documents de calendrier.
@@ -51,7 +84,7 @@ Références : calendrier AELF France 2026 et Présentation générale du Missel
 
 Les préparations sont accessibles à tout utilisateur disposant du lien partagé; elles ne contiennent pas de comptes ou d’informations personnelles. Toute écriture vérifie la sélection liturgique et la révision. Une révision obsolète retourne HTTP 409 au lieu d’écraser silencieusement les modifications.
 
-L’export produit un ZIP en mémoire avec les partitions présentes, un DOCX, un TXT et les alertes sur les catégories obligatoires absentes. Une partition manquante ou illisible bloque l’export avec une erreur explicite.
+L’export produit un ZIP en mémoire avec les partitions présentes, un DOCX et un TXT des paroles. Dans le DOCX, les lignes vides séparent les paragraphes (refrains/couplets), les sauts de ligne simples sont préservés à l’intérieur de chaque paragraphe et 12 points d’espace sont ajoutés après chaque bloc. Une catégorie requise sans chant déclenche une confirmation dans l'interface; aucun fichier texte d'avertissement n'est ajouté. Une partition manquante ou illisible bloque l'export avec une erreur explicite.
 
 ## Persistance Docker
 
@@ -67,8 +100,10 @@ Le remplacement du conteneur conserve la base et les partitions. Les archives so
 
 `scripts/backup.js` prend une photographie cohérente de la base et des fichiers, puis crée un ZIP avec tailles et empreintes SHA-256. L’administration peut télécharger ce ZIP; la commande de sauvegarde crée une archive dans `BACKUP_DIR`.
 
-`scripts/restore.js` valide les chemins ZIP, tailles, manifestes, empreintes, signatures PDF et intégrité SQLite avant restauration. Il prépare les nouveaux fichiers à côté des destinations, crée une sauvegarde de sécurité des données existantes lorsqu’une base est présente, puis remplace base et stockage; il peut également restaurer dans des répertoires neufs.
+`scripts/restore.js` valide les chemins ZIP, tailles, manifestes, empreintes, signatures PDF et intégrité SQLite avant restauration. Il prépare la base dans `data/` et les partitions dans `storage/`, c’est-à-dire sur les mêmes volumes que leurs destinations, puis remplace leurs contenus avec une sauvegarde de sécurité préalable. Cette organisation évite un renommage entre volumes Docker distincts. La restauration fonctionne également dans des répertoires neufs.
+
+La suite automatisée comporte 26 tests. La configuration Compose et le build Docker sont vérifiés localement. Un démarrage de l’application a aussi été testé sur une base isolée puis sur la base mise à jour; les 251 routes PDF ont répondu par un fichier PDF local ou une redirection vers l’URL source exacte. La configuration Container Station, les permissions et le proxy HTTPS restent à valider sur le NAS.
 
 ## Déploiement
 
-Les secrets ne sont pas inclus dans l’image ni dans le dépôt. Le déploiement complet QNAP, HTTPS, création initiale de l’administrateur, mises à jour et sauvegarde/restauration est documenté dans [DEPLOYMENT_QNAP.md](./DEPLOYMENT_QNAP.md).
+Les secrets ne sont pas inclus dans l’image ni dans le dépôt. Le déploiement QNAP, HTTPS, création initiale de l’administrateur, mises à jour et sauvegarde/restauration est documenté dans [DEPLOYMENT_QNAP.md](./DEPLOYMENT_QNAP.md). Une présentation synthétique des composants est disponible dans [CODE_STRUCTURE.md](./CODE_STRUCTURE.md).

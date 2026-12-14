@@ -11,7 +11,7 @@ test('les migrations créent catégories, événements, règles brouillon et mé
     const { createDatabase, db } = await import('../src/database.js');
     await createDatabase();
     const categories = db.prepare('SELECT * FROM categories').all();
-    assert.ok(categories.length >= 17);
+    assert.equal(categories.length, 16);
     assert.ok(categories.some(category => category.name === 'Chant d’entrée'));
     assert.ok(categories.some(category => category.name === 'Credo chanté'));
     assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'celebrations'").get());
@@ -28,6 +28,7 @@ test('les migrations créent catégories, événements, règles brouillon et mé
     assert.ok(db.prepare('SELECT version FROM migrations WHERE version = 5').get());
     assert.ok(db.prepare('SELECT version FROM migrations WHERE version = 6').get());
     assert.ok(db.prepare('SELECT version FROM migrations WHERE version = 7').get());
+    assert.ok(db.prepare('SELECT version FROM migrations WHERE version = 8').get());
   } finally {
     delete process.env.DATA_DIR;
     fs.rmSync(dataDir, { recursive: true, force: true });

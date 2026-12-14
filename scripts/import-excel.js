@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { pipeline } from 'node:stream/promises';
 import { createWriteStream } from 'node:fs';
 import unzipper from 'unzipper';
+import { sourceMarkerToTags } from '../src/liturgical-tags.js';
 
 const scriptPath = fileURLToPath(import.meta.url);
 const projectRoot = path.resolve(path.dirname(scriptPath), '..');
@@ -58,7 +59,10 @@ const categoryMappings = new Map([
     { id: 'action-grace', name: 'Action de grâce', kind: 'bonus', sortOrder: 140, folder: '15' }
   ]],
   ['priere scoute', [
-    { id: 'priere-scout', name: 'Prière scoute', kind: 'bonus', sortOrder: 170, folder: '16' }
+    { id: 'chants-scouts', name: 'Chants scouts', kind: 'bonus', sortOrder: 160, folder: '16' }
+  ]],
+  ['promesse scoute', [
+    { id: 'chants-scouts', name: 'Chants scouts', kind: 'bonus', sortOrder: 160 }
   ]],
   ['non classes', [
     { id: 'non-classes', name: 'Non classés', kind: 'bonus', sortOrder: 200 }
@@ -80,7 +84,8 @@ const folderHints = new Map([
   ['agneau de dieu', '13'],
   ['communion', '14'],
   ['actions de grace', '15'],
-  ['priere scoute', '16']
+  ['priere scoute', '16'],
+  ['promesse scoute', '16']
 ]);
 
 function normalizeText(value) {
@@ -660,7 +665,7 @@ function markdownReport(report) {
     '- Disposition constatée : blocs fusionnés sur la ligne 3 ; quatre colonnes (marqueur, titre, lien audio, lien PDF) ou trois (titre, lien audio, lien PDF).',
     `- Extraction temporaire de l’archive : ${report.archive.pdfEntries.length} entrées PDF lues ; erreurs d’extraction : ${report.archive.extractionErrors.length}.`,
     '- Le classeur ne fournit ni colonnes auteur/compositeur ni paroles ; les paroles ne sont pas inventées et restent nulles.',
-    '- Les marqueurs de couleur sont conservés sans interprétation dans `liturgical_tags`.',
+    '- Les marqueurs de couleur sont convertis selon la légende du classeur en associations liturgiques persistantes ; le marqueur source reste conservé dans les métadonnées.',
     '',
     '## Résultat de l’analyse et de l’import',
     '',
@@ -898,6 +903,7 @@ function importSourceRecords(report, dataDirectory, storageDirectory, allowProdu
           sheet: record.sheet,
           row: record.row,
           sourceCategory: record.sourceCategory,
+          sourceColorMarker: record.marker,
           importedCategory: target.database.name,
           sourcePdfReference: record.pdfReference,
           sourceAudioReference: record.audioUrl,
@@ -927,7 +933,7 @@ function importSourceRecords(report, dataDirectory, storageDirectory, allowProdu
           record.audioUrl && isYouTubeUrl(record.audioUrl) ? record.audioUrl : null,
           now,
           now,
-          record.marker,
+          JSON.stringify(sourceMarkerToTags(record.marker)),
           sourceMetadata,
           sourceIdentity
         );
@@ -937,7 +943,7 @@ function importSourceRecords(report, dataDirectory, storageDirectory, allowProdu
           expectedTitle: record.title,
           expectedCategory: target.database.id,
           expectedFilename: filename,
-          expectedTags: record.marker,
+          expectedTags: JSON.stringify(sourceMarkerToTags(record.marker)),
           expectedAudio: record.audioUrl && isSafeAudioUrl(record.audioUrl) ? record.audioUrl : null,
           expectedYoutube: record.audioUrl && isYouTubeUrl(record.audioUrl) ? record.audioUrl : null,
           expectedSourceRow: record.row,

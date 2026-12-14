@@ -121,51 +121,67 @@ export async function restoreBackup({
     });
   }
 
-  const stagingRoot = fs.mkdtempSync(path.join(path.dirname(resolvedStorage), 'chants-messe-restore-'));
-  const stagedStorage = path.join(stagingRoot, 'storage');
-  const stagedDatabase = path.join(stagingRoot, 'application.sqlite');
-  const databaseOld = `${currentDatabase}.${crypto.randomUUID()}.old`;
-  const storageOld = `${resolvedStorage}.${crypto.randomUUID()}.old`;
+  fs.mkdirSync(resolvedData, { recursive: true });
+  fs.mkdirSync(resolvedStorage, { recursive: true });
+  const databaseStagingDirectory = fs.mkdtempSync(path.join(resolvedData, '.restore-data-'));
+  const storageStagingDirectory = fs.mkdtempSync(path.join(resolvedStorage, '.restore-storage-'));
+  const stagedDatabase = path.join(databaseStagingDirectory, 'application.sqlite');
+  const storageOld = path.join(resolvedStorage, `.restore-old-${crypto.randomUUID()}`);
+  const storageStagingName = path.basename(storageStagingDirectory);
+  const storageOldName = path.basename(storageOld);
+  const databaseOld = path.join(resolvedData, `.application.sqlite.${crypto.randomUUID()}.old`);
   let databaseMoved = false;
   let databaseInstalled = false;
-  let storageMoved = false;
+  let storageOldCreated = false;
+  const movedStorageEntries = [];
+  const installedStorageEntries = [];
   try {
-    fs.mkdirSync(stagedStorage, { recursive: true });
     fs.writeFileSync(stagedDatabase, databaseBuffer, { flag: 'wx' });
     for (const [name, buffer] of entries) {
       if (!name.startsWith('storage/')) continue;
       const relative = name.slice('storage/'.length);
-      const destination = path.resolve(stagedStorage, relative);
-      if (!destination.startsWith(`${stagedStorage}${path.sep}`)) {
+      const destination = path.resolve(storageStagingDirectory, relative);
+      if (!destination.startsWith(`${storageStagingDirectory}${path.sep}`)) {
         throw new Error(`Chemin de partition hors stockage : ${name}`);
       }
       fs.mkdirSync(path.dirname(destination), { recursive: true });
       fs.writeFileSync(destination, buffer, { flag: 'wx' });
     }
-    fs.mkdirSync(resolvedData, { recursive: true });
     if (fs.existsSync(currentDatabase)) {
       fs.renameSync(currentDatabase, databaseOld);
       databaseMoved = true;
     }
     fs.renameSync(stagedDatabase, currentDatabase);
     databaseInstalled = true;
-    if (fs.existsSync(resolvedStorage)) {
-      fs.renameSync(resolvedStorage, storageOld);
-      storageMoved = true;
+
+    fs.mkdirSync(storageOld);
+    storageOldCreated = true;
+    for (const name of fs.readdirSync(resolvedStorage)) {
+      if (name === storageStagingName || name === storageOldName) continue;
+      fs.renameSync(path.join(resolvedStorage, name), path.join(storageOld, name));
+      movedStorageEntries.push(name);
     }
-    fs.renameSync(stagedStorage, resolvedStorage);
+    for (const name of fs.readdirSync(storageStagingDirectory)) {
+      fs.renameSync(path.join(storageStagingDirectory, name), path.join(resolvedStorage, name));
+      installedStorageEntries.push(name);
+    }
   } catch (error) {
     if (databaseInstalled) fs.rmSync(currentDatabase, { force: true });
     if (databaseMoved) {
       fs.renameSync(databaseOld, currentDatabase);
     }
-    if (storageMoved) {
-      fs.rmSync(resolvedStorage, { recursive: true, force: true });
-      fs.renameSync(storageOld, resolvedStorage);
+    for (const name of installedStorageEntries) {
+      fs.rmSync(path.join(resolvedStorage, name), { recursive: true, force: true });
+    }
+    if (storageOldCreated) {
+      for (const name of movedStorageEntries) {
+        fs.renameSync(path.join(storageOld, name), path.join(resolvedStorage, name));
+      }
     }
     throw error;
   } finally {
-    fs.rmSync(stagingRoot, { recursive: true, force: true });
+    fs.rmSync(databaseStagingDirectory, { recursive: true, force: true });
+    fs.rmSync(storageStagingDirectory, { recursive: true, force: true });
   }
   try {
     fs.rmSync(databaseOld, { force: true });
