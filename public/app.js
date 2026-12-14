@@ -1277,74 +1277,73 @@ async function adminPage() {
     searchButton.disabled = true;
     results.innerHTML = '<p class="muted">Recherche des informations et des paroles…</p>';
     try {
-      const payload = await api(`/api/admin/song-reference-search?title=${encodeURIComponent(title)}&author=${encodeURIComponent(author)}&secli_reference=${encodeURIComponent(secliReference)}`);
+      const params = new URLSearchParams({ title, author, secli_reference: secliReference, song_id: editingId });
+      const payload = await api(`/api/admin/song-reference-search?${params}`);
       if (form.elements.editing_id.value !== editingId) return;
-      if (form.elements.title.value.trim() !== title || form.elements.author.value.trim() !== author ||
-          form.elements.secli_reference.value.trim() !== secliReference) {
+      const criteriaChanged = () => form.elements.title.value.trim() !== title || form.elements.author.value.trim() !== author ||
+        form.elements.secli_reference.value.trim() !== secliReference;
+      if (criteriaChanged()) {
         results.textContent = 'Les critères ont changé. Relancez la recherche.';
         return;
       }
-      const matches = payload.matches || [];
-      const message = {
-        'temporary-error': 'Une source a rencontré une erreur temporaire.',
-        'source-unconfigured': 'La récupération des paroles nécessite une source autorisée.',
-        'not-found': 'Les sources interrogées n’ont trouvé aucune parole correspondante.',
-        ambiguous: 'Les résultats demandent une vérification.',
-        matched: 'Vérifiez la version du chant avant d’utiliser une proposition.'
-      }[payload.status] || '';
-      const providerWarning = (payload.providerErrors || []).map(error => escapeHtml(error.provider)).join(', ');
-      const candidates = matches.map((item, index) => {
-        const source = safeHttpUrl(item.sourceUrl);
-        const video = youtubeEmbed(item.youtubeUrl);
-        return `<li><strong>${escapeHtml(item.title)}</strong><br>
-          <span class="muted">${escapeHtml(item.author || 'Auteur non identifié')} · ${escapeHtml(item.source)} · ${escapeHtml(item.reason)}</span>
-          ${item.lyrics ? `<details><summary>Lire les paroles proposées</summary><pre>${escapeHtml(item.lyrics)}</pre></details>` : ''}
-          <div class="toolbar">
-            ${source ? `<a href="${escapeHtml(source)}" target="_blank" rel="noopener noreferrer">Ouvrir la source</a>` : ''}
-            ${item.author || source || video ? `<button type="button" class="secondary" data-apply-reference="${index}">Ajouter ces informations</button>` : ''}
-          </div>
-        </li>`;
-      }).join('');
-      const videos = payload.youtubeVideos || [];
+
+      const proposal = payload.proposal;
+      const video = safeHttpUrl(proposal.video?.url);
+      const searchUrl = safeHttpUrl(payload.youtubeSearchUrl);
+      const lyricsSource = safeHttpUrl(proposal.lyricsSourceUrl);
+      const authorSource = safeHttpUrl(proposal.authorSourceUrl);
+      const authorAvailable = Boolean(proposal.author && proposal.author !== form.elements.author.value.trim());
+      const videoAvailable = Boolean(video && video !== form.elements.audio_url.value.trim());
+      const lyricsAvailable = Boolean(proposal.lyrics && !form.elements.lyrics.value.trim());
+      const sourceAvailable = Boolean(lyricsSource && !form.elements.lyrics_source_url.value.trim() &&
+        proposal.lyrics?.trim() === form.elements.lyrics.value.trim());
+      const unavailable = payload.providerErrors.map(error => escapeHtml(error.provider)).join(', ');
       results.innerHTML = `
-        <p>${escapeHtml(message)} ${providerWarning ? `Sources indisponibles · ${providerWarning}.` : ''}</p>
-        ${candidates ? `<ol class="metadata-results">${candidates}</ol>` : '<p class="muted">Aucune proposition de fiche.</p>'}
-        <h4>Vidéos YouTube</h4>
-        ${videos.length ? `<ul class="metadata-results">${videos.map((video, index) => `<li>
-          <a href="${escapeHtml(video.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(video.title)}</a>
-          <span class="muted">${escapeHtml(video.channel)}</span>
-          <button type="button" class="secondary" data-apply-video="${index}">Utiliser cette vidéo</button>
-        </li>`).join('')}</ul>` : ''}
-        <a href="${escapeHtml(payload.youtubeSearchUrl)}" target="_blank" rel="noopener noreferrer">Ouvrir la recherche YouTube</a>
-        <p id="reference-feedback" role="status"></p>`;
-      results.onclick = event => {
-        const button = event.target.closest('button');
-        if (!button) return;
+        <section class="reference-proposal" aria-label="Informations trouvées">
+          ${payload.versionConflict ? '<p class="notice">Plusieurs versions ont des auteurs différents. Vérifiez la source ou précisez l’auteur et relancez la recherche.</p>' : ''}
+          <dl>
+            <dt>Auteur</dt>
+            <dd>${escapeHtml(proposal.author || 'Aucun auteur correspondant trouvé.')}
+              ${authorSource ? ` · <a href="${escapeHtml(authorSource)}" target="_blank" rel="noopener noreferrer">Voir la fiche source</a>` : ''}
+            </dd>
+            <dt>Vidéo YouTube</dt>
+            <dd>${video ? `<a href="${escapeHtml(video)}" target="_blank" rel="noopener noreferrer">${escapeHtml(proposal.video.title || 'Ouvrir la vidéo')}</a>
+              <small class="muted">${proposal.video.source === 'youtube-search' ? 'Premier résultat YouTube' : proposal.video.source === 'library' ? 'Lien de la bibliothèque' : 'Lien du catalogue'}</small>`
+              : payload.youtubeConfigured ? 'Aucune vidéo proposée.' : 'La recherche automatique YouTube nécessite une clé API.'}
+              ${searchUrl ? ` · <a href="${escapeHtml(searchUrl)}" target="_blank" rel="noopener noreferrer">Rechercher sur YouTube</a>` : ''}
+            </dd>
+            <dt>Paroles</dt>
+            <dd>${proposal.lyrics
+              ? `${form.elements.lyrics.value.trim() ? '<p>Les paroles déjà saisies seront conservées.</p>' : ''}
+                <details><summary>Lire les paroles proposées</summary><pre>${escapeHtml(proposal.lyrics)}</pre></details>`
+              : payload.lyricsProvidersConfigured ? 'Aucun texte correspondant trouvé.' : 'Aucun texte dans la bibliothèque. Activez un catalogue de paroles autorisé pour étendre la recherche.'}
+              ${lyricsSource ? `<a href="${escapeHtml(lyricsSource)}" target="_blank" rel="noopener noreferrer">Ouvrir la source des paroles</a>` : ''}
+            </dd>
+          </dl>
+          ${unavailable ? `<p class="muted">Sources momentanément indisponibles · ${unavailable}.</p>` : ''}
+          ${authorAvailable || videoAvailable || lyricsAvailable || sourceAvailable
+            ? '<button type="button" class="secondary" data-apply-reference>Ajouter ces informations</button>' : ''}
+          <p id="reference-feedback" role="status"></p>
+        </section>`;
+      results.querySelector('[data-apply-reference]')?.addEventListener('click', event => {
         const feedback = results.querySelector('#reference-feedback');
-        if (form.elements.title.value.trim() !== title) {
-          feedback.textContent = 'Le titre a changé. Relancez la recherche.';
+        if (form.elements.editing_id.value !== editingId || criteriaChanged()) {
+          feedback.textContent = 'Les critères ont changé. Relancez la recherche.';
           return;
         }
-        const { applyReference, applyVideo } = button.dataset;
-        if (applyReference !== undefined) {
-          const item = matches[Number(applyReference)];
-          const source = safeHttpUrl(item.sourceUrl);
-          if (item.author) form.elements.author.value = item.author;
-          if (youtubeEmbed(item.youtubeUrl)) form.elements.audio_url.value = item.youtubeUrl;
-          if (item.lyrics && source && !form.elements.lyrics.value.trim()) {
-            form.elements.lyrics.value = item.lyrics;
-            form.elements.lyrics_source_url.value = source;
-            form.dataset.lyricsFromSearch = 'true';
-          } else if (item.lyrics && form.elements.lyrics.value.trim()) {
-            feedback.textContent = 'Les paroles déjà saisies sont conservées. Enregistrez le chant pour appliquer les autres informations.';
-            return;
-          } else if (source && !form.elements.lyrics_source_url.value.trim()) {
-            form.elements.lyrics_source_url.value = source;
-          }
+        if (proposal.author) form.elements.author.value = proposal.author;
+        if (video) form.elements.audio_url.value = video;
+        if (proposal.lyrics && !form.elements.lyrics.value.trim()) {
+          form.elements.lyrics.value = proposal.lyrics;
+          form.elements.lyrics_source_url.value = lyricsSource;
+          form.dataset.lyricsFromSearch = 'true';
+        } else if (lyricsSource && !form.elements.lyrics_source_url.value.trim() &&
+          proposal.lyrics?.trim() === form.elements.lyrics.value.trim()) {
+          form.elements.lyrics_source_url.value = lyricsSource;
         }
-        if (applyVideo !== undefined) form.elements.audio_url.value = videos[Number(applyVideo)].url;
-        feedback.textContent = 'Formulaire mis à jour. Enregistrez pour appliquer la modification.';
-      };
+        event.currentTarget.disabled = true;
+        feedback.textContent = 'Formulaire mis à jour. Enregistrez le chant pour appliquer la modification.';
+      });
     } catch (error) {
       if (form.elements.editing_id.value === editingId) {
         results.innerHTML = `<p class="warning">${escapeHtml(error.data?.error || 'Recherche indisponible. Vous pouvez saisir les informations manuellement.')}</p>`;

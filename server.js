@@ -544,26 +544,15 @@ app.get('/api/admin/songs', requireAdmin, (_req, res) => {
 
 app.get('/api/admin/song-reference-search', requireAdmin, async (req, res) => {
   const title = String(req.query.title || '').trim();
-  const author = String(req.query.author || '').trim();
-  const secliReference = String(req.query.secli_reference || '').trim();
+  const author = String(req.query.author || '').trim().slice(0, 200);
+  const secliReference = String(req.query.secli_reference || '').trim().slice(0, 40);
+  const songId = String(req.query.song_id || '').trim().slice(0, 80);
   if (title.length < 2 || title.length > 200) return sendError(res, 400, 'Saisissez un titre de 2 à 200 caractères.');
   try {
-    const result = await lyricsSystem.searchReference(title, author, secliReference);
-    res.json({
-      ...result,
-      title,
-      youtubeSearchUrl: `https://www.youtube.com/results?search_query=${encodeURIComponent([title, author, 'chant'].filter(Boolean).join(' '))}`
-    });
-  } catch (error) {
-    res.json({
-      title,
-      youtubeSearchUrl: `https://www.youtube.com/results?search_query=${encodeURIComponent(title)}`,
-      youtubeVideos: [],
-      matches: [],
-      status: 'temporary-error',
-      providerErrors: [{ provider: 'Recherche', message: 'Recherche momentanément indisponible.' }],
-      warning: 'La recherche automatique est momentanément indisponible.'
-    });
+    const result = await lyricsSystem.searchReference(title, author, secliReference, songId);
+    res.json(result);
+  } catch {
+    sendError(res, 503, 'La recherche automatique est momentanément indisponible.');
   }
 });
 

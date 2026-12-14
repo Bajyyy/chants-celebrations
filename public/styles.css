@@ -562,6 +562,30 @@ main[data-page="geste"] { --page-picto: url('/assets/sgdf/picto-bougie.png'); }
 .app-dialog, .resource-dialog { border-top: 5px solid #0077b3; }
 button:focus-visible, a:focus-visible { outline-color: #ff8300; }
 .metadata-results pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.reference-proposal {
+  margin-block: 12px;
+  padding: clamp(12px, 2vw, 21px);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--green);
+  border-radius: 12px;
+  background: var(--paper);
+  overflow-wrap: anywhere;
+}
+.reference-proposal dl {
+  display: grid;
+  grid-template-columns: minmax(0, 7.5rem) minmax(0, 1fr);
+  gap: 12px;
+  margin-block: 0 16px;
+}
+.reference-proposal dt { font-weight: 700; }
+.reference-proposal dd { margin: 0; min-width: 0; }
+.reference-proposal dd p { margin: 0 0 5px; }
+.reference-proposal pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 16rem; overflow: auto; }
+.reference-proposal #reference-feedback:empty { display: none; }
+@media (max-width: 480px) {
+  .reference-proposal dl { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+  .reference-proposal dd { margin-bottom: 8px; }
+}
 #site-login-error:empty { display: none; }
 #site-login-error { color: var(--red); }
 .site-locked .topbar, .site-locked .nav, .site-locked .nav-scrim { display: none; }

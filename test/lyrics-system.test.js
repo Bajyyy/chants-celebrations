@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.AUTHORIZED_LYRICS_PROVIDERS = '';
+process.env.YOUTUBE_API_KEY = '';
 const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'chants-messe-lyrics-test-'));
 process.env.DATA_DIR = dataDirectory;
 process.env.NODE_ENV = 'test';
@@ -113,15 +114,97 @@ test('analyse les champs du catalogue imbriqué et réutilise le cache des reche
   system.providerStatus = () => [{ name: 'Chants de Messe', status: 'configured' }];
   try {
     const first = await system.searchReference(title, 'Auteur du catalogue');
-    assert.equal(first.status, 'matched');
-    assert.equal(first.matches[0].author, 'Auteur du catalogue');
-    assert.equal(first.matches[0].lyrics, 'Premier couplet\nSeconde ligne\n\nRefrain');
-    assert.equal(first.matches[0].sourceUrl, 'https://chantsdemesse.fr/chants/catalogue-test');
+    assert.equal(first.proposal.author, 'Auteur du catalogue');
+    assert.equal(first.proposal.lyrics, 'Premier couplet\nSeconde ligne\n\nRefrain');
+    assert.equal(first.proposal.lyricsSourceUrl, 'https://chantsdemesse.fr/chants/catalogue-test');
     assert.deepEqual(await system.searchReference(title, 'Auteur du catalogue'), first);
     assert.equal(requests, 2);
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test('combine les crédits de l’éditeur, les paroles autorisées et le premier résultat YouTube', async () => {
+  const title = 'Chant vérifié';
+  const originalFetch = globalThis.fetch;
+  process.env.YOUTUBE_API_KEY = 'test-key';
+  process.env.AUTHORIZED_LYRICS_PROVIDERS = 'chantons-en-eglise';
+  let textRequests = 0;
+  let receivedQuery;
+  globalThis.fetch = async (input, options) => {
+    const url = new URL(input);
+    if (url.hostname === 'www.googleapis.com') {
+      receivedQuery = url.searchParams.get('q');
+      assert.equal(url.searchParams.get('maxResults'), '1');
+      assert.equal(url.searchParams.get('order'), 'relevance');
+      return Response.json({ items: [
+        { id: { videoId: '0123456789A' }, snippet: { title: 'Premier résultat', channelTitle: 'Chaîne' } },
+        { id: { videoId: 'ABCDEFGHIJK' }, snippet: { title: 'Deuxième résultat' } }
+      ] });
+    }
+    if (url.pathname === '/catalogue/recherche' && options.method !== 'POST') {
+      return new Response('<input name="_token" type="hidden" value="test-token">', {
+        headers: { 'set-cookie': 'session=example; Path=/; HttpOnly' }
+      });
+    }
+    if (url.pathname === '/catalogue/recherche') {
+      assert.equal(options.body.get('catalogue_search[titre]'), title);
+      assert.equal(options.body.get('_token'), 'test-token');
+      assert.equal(options.headers.Cookie, 'session=example');
+      return new Response(`<div class="flex-grow-1 pe-2 nocolor"><div><div>${title}
+        <div class="small d-inline">(Test)</div></div></div></div>
+        <button data-bs-target="#detail-1234">Voir</button>`);
+    }
+    if (url.pathname === '/chant/1234') {
+      return new Response(`<h1>${title}</h1><div>Auteur : Auteur vérifié</div>
+        <button data-bs-modal-href="/voir-texte/1234">Voir les paroles</button>`);
+    }
+    assert.equal(url.pathname, '/voir-texte/1234');
+    textRequests++;
+    return new Response('<div class="modal-body"><div>Crédits</div><p class="py-4">Première ligne<br>Seconde ligne</p></div>');
+  };
+  try {
+    const system = new LyricsSystem();
+    system.loadChantsDeMesse = async () => [];
+    const result = await system.searchReference(title);
+    assert.deepEqual(result.proposal, {
+      author: 'Auteur vérifié',
+      authorSource: 'Chantons en Église',
+      authorSourceUrl: 'https://www.chantonseneglise.fr/chant/1234',
+      lyrics: 'Première ligne\nSeconde ligne',
+      lyricsSource: 'Chantons en Église',
+      lyricsSourceUrl: 'https://www.chantonseneglise.fr/voir-texte/1234',
+      video: { url: 'https://www.youtube.com/watch?v=0123456789A', title: 'Premier résultat', channel: 'Chaîne', source: 'youtube-search' }
+    });
+    assert.equal(receivedQuery, 'Chant vérifié Auteur vérifié');
+    assert.equal(textRequests, 1);
+
+    process.env.AUTHORIZED_LYRICS_PROVIDERS = '';
+    const metadataOnly = await system.searchReference(title);
+    assert.equal(metadataOnly.proposal.author, 'Auteur vérifié');
+    assert.equal(metadataOnly.proposal.lyrics, '');
+    assert.equal(textRequests, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    process.env.YOUTUBE_API_KEY = '';
+    process.env.AUTHORIZED_LYRICS_PROVIDERS = '';
+  }
+});
+
+test('retrouve la fiche en cours sans reprendre une autre version et garde sa vidéo sans clé', async () => {
+  const title = 'Chant de la bibliothèque';
+  const id = createSong({ title, author: 'P. Auteur', lyrics: 'Texte déjà enregistré' });
+  createSong({ title, author: 'Autre nom', lyrics: 'Autre version' });
+  db.prepare('UPDATE songs SET youtube_url=? WHERE id=?').run('https://youtu.be/0123456789A', id);
+  const system = new LyricsSystem();
+  system.loadChantsDeMesse = async () => [];
+  system.searchPublisher = async () => [{ title: 'Chant semblable', author: 'Homonyme', lyrics: 'Autre chant' }];
+  const { proposal, youtubeSearchUrl, versionConflict } = await system.searchReference(title, 'P. Auteur', '', id);
+  assert.equal(proposal.author, 'P. Auteur');
+  assert.equal(proposal.lyrics, 'Texte déjà enregistré');
+  assert.equal(proposal.video.source, 'library');
+  assert.equal(versionConflict, false);
+  assert.equal(new URL(youtubeSearchUrl).searchParams.get('search_query'), title + ' P. Auteur');
 });
 
 test('ne classe pas une panne des fournisseurs comme une absence de paroles', async () => {

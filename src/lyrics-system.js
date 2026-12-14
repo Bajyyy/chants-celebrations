@@ -12,6 +12,25 @@ function normalize(value) {
     .replace(/\s+/g, ' ');
 }
 
+function sameSongTitle(left, right) {
+  return Boolean(normalize(left) && normalize(left) === normalize(right));
+}
+
+function videoLink(value) {
+  try {
+    const url = new URL(value);
+    if (!['https:', 'http:'].includes(url.protocol)) return '';
+    const short = ['youtu.be', 'www.youtu.be'].includes(url.hostname);
+    if (!short && !['www.youtube.com', 'm.youtube.com', 'youtube.com', 'www.youtube-nocookie.com', 'youtube-nocookie.com'].includes(url.hostname)) return '';
+    const id = short ? url.pathname.slice(1).split('/')[0]
+      : url.pathname === '/watch' ? url.searchParams.get('v')
+        : url.pathname.match(/^\/(?:embed|shorts|live)\/([^/]+)/)?.[1];
+    return /^[A-Za-z0-9_-]{11}$/.test(id) ? 'https://www.youtube.com/watch?v=' + id : '';
+  } catch {
+    return '';
+  }
+}
+
 function normalizeReference(value) {
   return normalize(value).replace(/\s/g, '');
 }
@@ -194,12 +213,43 @@ async function fetchText(url, timeout = 10000) {
   return response.text();
 }
 
+const publisherOrigin = 'https://www.chantonseneglise.fr';
+const publisherName = 'Chantons en Église';
+
+function publisherRows(html) {
+  return [...html.matchAll(/<div class="flex-grow-1 pe-2 nocolor">([\s\S]*?)data-bs-target="#detail-(\d+)"/g)]
+    .map(([, row, id]) => ({
+      id,
+      title: stripHtml(row.match(/<div>\s*([^<]+?)(?:<div class="small d-inline"|<\/div>)/)?.[1]).replace(/\s+/g, ' '),
+      secliReference: stripHtml(row.match(/<strong>([^<]+)<\/strong>/)?.[1])
+    }));
+}
+
+async function publisherSearchPage(query) {
+  const url = publisherOrigin + '/catalogue/recherche';
+  const signal = AbortSignal.timeout(8000);
+  const page = await fetch(url, { signal, redirect: 'error' });
+  if (!page.ok) throw new Error('Formulaire du catalogue indisponible.');
+  const html = await page.text();
+  const token = html.match(/name="_token"\s+type="hidden"\s+value="([^"]+)"/)?.[1];
+  if (!token) throw new Error('Formulaire du catalogue non reconnu.');
+  const cookies = page.headers.getSetCookie().map(cookie => cookie.split(';', 1)[0]).join('; ');
+  const response = await fetch(url, {
+    method: 'POST', signal, redirect: 'error',
+    headers: { Cookie: cookies, Origin: publisherOrigin, Referer: url },
+    body: new URLSearchParams({ 'catalogue_search[titre]': query, _token: token })
+  });
+  if (!response.ok) throw new Error('Recherche du catalogue indisponible.');
+  return await response.text();
+}
+
 export class LyricsSystem {
   constructor({ intervalMs = 60_000 } = {}) {
     this.intervalMs = intervalMs;
     this.timer = null;
     this.running = false;
     this.scrolleurIndex = null;
+    this.publisherCache = new Map();
   }
 
   start() {
@@ -229,8 +279,8 @@ export class LyricsSystem {
     const items = songs.map(item => ({
       title: item.title,
       titleKey: normalize(item.title),
-      author: item.writer || item.publisher || '',
-      authorKey: normalize(item.writer || item.publisher || ''),
+      author: item.writer || '',
+      authorKey: normalize(item.writer || ''),
       secliReference: item.secliReference || item.secli || item.secli_code || item.reference || '',
       lyrics: Array.isArray(item.lyrics)
         ? item.lyrics.map(line => stripHtml(line.text)).join('\n\n')
@@ -253,59 +303,146 @@ export class LyricsSystem {
 
   async searchYouTube(title, author) {
     const key = process.env.YOUTUBE_API_KEY;
-    if (!key) return [];
+    if (!key) return null;
     const params = new URLSearchParams({
-      key, part: 'snippet', type: 'video', maxResults: '5',
-      q: [title, author, 'chant'].filter(Boolean).join(' ')
+      key, part: 'snippet', type: 'video', order: 'relevance', maxResults: '1',
+      q: [title, author].filter(Boolean).join(' ')
     });
-    const data = JSON.parse(await fetchText('https://www.googleapis.com/youtube/v3/search?' + params));
-    return data.items.filter(item => /^[A-Za-z0-9_-]{11}$/.test(item.id?.videoId)).map(item => ({
-      title: stripHtml(item.snippet.title),
-      channel: stripHtml(item.snippet.channelTitle),
-      url: 'https://www.youtube.com/watch?v=' + item.id.videoId
+    try {
+      const data = JSON.parse(await fetchText('https://www.googleapis.com/youtube/v3/search?' + params, 7000));
+      if (!Array.isArray(data.items)) throw new Error('Résultats absents');
+      const first = data.items[0];
+      if (!first) return null;
+      const id = first.id?.videoId;
+      if (!/^[A-Za-z0-9_-]{11}$/.test(id)) throw new Error('Identifiant de vidéo invalide');
+      return {
+        title: stripHtml(first.snippet?.title),
+        channel: stripHtml(first.snippet?.channelTitle),
+        url: 'https://www.youtube.com/watch?v=' + id,
+        source: 'youtube-search'
+      };
+    } catch {
+      throw new Error('La recherche YouTube est temporairement indisponible.');
+    }
+  }
+
+  libraryReferences(song) {
+    return db.prepare(
+      'SELECT id, title, author, secli_reference, lyrics, lyrics_source_url, youtube_url, audio_url FROM songs WHERE active=1 OR id=?'
+    ).all(song.id).filter(item => item.id === song.id || sameSongTitle(item.title, song.title) ||
+      scoreLyricsMatch(song, item).secliExact).map(item => ({
+      ...item,
+      url: item.lyrics_source_url || '',
+      provider: 'Bibliothèque de chants',
+      youtubeUrl: videoLink(item.youtube_url) || videoLink(item.audio_url)
     }));
   }
 
-  async searchReference(title, author = '', secliReference = '') {
-    const [lyrics, videos] = await Promise.allSettled([
-      this.resolveCandidates({ title, author, secli_reference: secliReference }, { metadata: true }),
-      this.searchYouTube(title, author)
+  async searchReference(title, author = '', secliReference = '', songId = '') {
+    const song = { id: songId, title, author, secli_reference: secliReference };
+    const local = this.libraryReferences(song);
+    const [external, publisher] = await Promise.allSettled([
+      this.resolveCandidates(song, { metadata: true }),
+      this.searchPublisher(song)
     ]);
-    if (lyrics.status === 'rejected') throw lyrics.reason;
-    const { candidates, providerErrors, providers } = lyrics.value;
-    const authorized = providers.some(provider => provider.status === 'configured');
-    const withLyrics = candidates.filter(item => item.lyrics);
-    const status = providerErrors.length ? 'temporary-error'
-      : !authorized ? 'source-unconfigured'
-      : !withLyrics.length ? 'not-found'
-      : !withLyrics[0].highConfidence || (withLyrics[1] && withLyrics[0].score - withLyrics[1].score < 10)
-        ? 'ambiguous' : 'matched';
+    const providerErrors = external.status === 'fulfilled' ? [...external.value.providerErrors]
+      : [{ provider: 'Catalogues de paroles', message: 'Recherche momentanément indisponible.' }];
+    if (publisher.status === 'rejected') {
+      providerErrors.push({ provider: publisherName, message: 'Catalogue momentanément indisponible.' });
+    }
+    const published = publisher.status === 'fulfilled' ? publisher.value : [];
+    const remote = external.status === 'fulfilled' ? external.value.candidates : [];
+    const verified = [...published, ...local, ...remote].filter(item => {
+      const match = scoreLyricsMatch(song, item);
+      return (sameSongTitle(item.title, title) || match.secliExact) && !match.authorConflict;
+    });
+
+    const current = verified.find(item => item.id === songId);
+    const authors = verified.filter(item => item.author?.trim());
+    const authorCandidate = current?.author ? current : authors[0];
+    const proposedAuthor = authorCandidate?.author?.trim() || '';
+    const matchingVersion = verified.filter(item => {
+      const identified = { ...song, author: author || proposedAuthor };
+      return item === current || !scoreLyricsMatch(identified, item).authorConflict;
+    });
+    const text = current?.lyrics?.trim() ? current : matchingVersion.find(item => item.lyrics?.trim());
+    const textSource = text?.url || '';
+    const versionConflict = authors.some(item => scoreLyricsMatch({ ...song, author: proposedAuthor }, item).authorConflict);
+    const videoQuery = [title, author || proposedAuthor].filter(Boolean).join(' ');
+    const youtubeSearchUrl = 'https://www.youtube.com/results?search_query=' + encodeURIComponent(videoQuery);
+
+    let video;
+    try {
+      video = await this.searchYouTube(title, author || proposedAuthor);
+    } catch (error) {
+      providerErrors.push({ provider: 'YouTube', message: error.message });
+    }
+    if (!video) {
+      const fallback = matchingVersion.find(item => videoLink(item.youtubeUrl));
+      if (fallback) {
+        video = {
+          url: videoLink(fallback.youtubeUrl),
+          title: fallback.title,
+          source: fallback.id ? 'library' : 'catalog'
+        };
+      }
+    }
+
     return {
-      status,
-      matches: candidates.map(item => ({
-        title: item.title,
-        author: item.author,
-        secliReference: item.secliReference,
-        lyrics: item.lyrics,
-        youtubeUrl: item.youtubeUrl,
-        source: item.provider,
-        sourceUrl: item.url,
-        confidence: item.score,
-        reason: item.reason,
-        highConfidence: item.highConfidence
-      })),
-      youtubeVideos: videos.status === 'fulfilled' ? videos.value : [],
+      proposal: {
+        author: proposedAuthor || author,
+        authorSource: authorCandidate?.provider || '',
+        authorSourceUrl: authorCandidate?.metadataUrl || authorCandidate?.url || '',
+        lyrics: text?.lyrics || '',
+        lyricsSource: text?.provider || '',
+        lyricsSourceUrl: textSource,
+        video: video || null
+      },
+      versionConflict,
+      youtubeSearchUrl,
       youtubeConfigured: Boolean(process.env.YOUTUBE_API_KEY),
-      providerErrors: videos.status === 'rejected'
-        ? [...providerErrors, { provider: 'YouTube', message: videos.reason.message }]
-        : providerErrors,
-      providers
+      lyricsProvidersConfigured: this.providerStatus().some(provider => provider.status === 'configured'),
+      providerErrors
     };
+  }
+
+  async searchPublisher(song) {
+    const source = this.providerStatus().find(provider => provider.name === publisherName);
+    if (!source) return [];
+    const key = JSON.stringify([normalize(song.title), normalizeReference(song.secli_reference), source.status]);
+    const cached = this.publisherCache.get(key);
+    if (cached?.expires > Date.now()) return cached.items;
+
+    const html = await publisherSearchPage(song.title);
+    const rows = publisherRows(html);
+    if (!rows.length && !/aucun chant|aucun résultat|0 chants? pour/iu.test(html)) {
+      throw new Error('Format des résultats du catalogue non reconnu.');
+    }
+    const matches = rows.filter(row => sameSongTitle(row.title, song.title) || scoreLyricsMatch(song, row).secliExact);
+    const items = await Promise.all(matches.slice(0, 4).map(async row => {
+      const metadataUrl = publisherOrigin + '/chant/' + row.id;
+      const detail = await fetchText(metadataUrl, 6000);
+      if (!/<h1\b/i.test(detail)) throw new Error('Fiche d’édition non reconnue.');
+      const author = stripHtml(detail.match(/<div[^>]*>\s*Auteur\s*:\s*([\s\S]*?)<\/div>/i)?.[1]).replace(/\s+/g, ' ');
+      const lyricsUrl = source.status === 'configured' ? publisherOrigin + '/voir-texte/' + row.id : '';
+      let lyrics = '';
+      if (lyricsUrl && detail.includes('/voir-texte/' + row.id)) {
+        const lyricsPage = await fetchText(lyricsUrl, 6000);
+        const modal = extractDivByAttr(lyricsPage, /<div[^>]*class="[^"]*\bmodal-body\b[^"]*"[^>]*>/i);
+        lyrics = stripHtml(modal.match(/<p[^>]*class="[^"]*\bpy-4\b[^"]*"[^>]*>([\s\S]*?)<\/p>/i)?.[1]);
+      }
+      return { title: row.title, author, secliReference: row.secliReference, lyrics,
+        provider: publisherName, metadataUrl, url: lyrics ? lyricsUrl : '' };
+    }));
+    if (this.publisherCache.size >= 100) this.publisherCache.delete(this.publisherCache.keys().next().value);
+    this.publisherCache.set(key, { items, expires: Date.now() + 60 * 60 * 1000 });
+    return items;
   }
 
   providerStatus() {
     const authorized = new Set((process.env.AUTHORIZED_LYRICS_PROVIDERS || '').split(',').map(value => value.trim()));
     return [
+      { name: publisherName, status: authorized.has('chantons-en-eglise') ? 'configured' : 'metadata-only' },
       { name: 'Chants de Messe', status: authorized.has('chants-de-messe') ? 'configured' : 'metadata-only' },
       { name: 'Scrolleur Chanteur', status: authorized.has('scrolleur-chanteur') ? 'configured' : 'unconfigured' }
     ];

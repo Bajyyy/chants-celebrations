@@ -63,10 +63,10 @@ La recette locale utilise une copie de la base et des PDF. Les résultats et les
 
 | Variable | Usage |
 | --- | --- |
-| `AUTHORIZED_LYRICS_PROVIDERS` | Laisser vide jusqu’à confirmation des droits de reproduction. Indiquer les sources autorisées, séparées par une virgule. Valeurs prises en charge&nbsp;: `chants-de-messe`, `scrolleur-chanteur`. |
-| `YOUTUBE_API_KEY` | Clé serveur ayant accès à YouTube Data API v3. Si elle est absente, le formulaire fournit un lien direct vers la recherche YouTube. |
+| `AUTHORIZED_LYRICS_PROVIDERS` | Laisser vide jusqu’à confirmation des droits de reproduction. Indiquer les sources autorisées, séparées par une virgule. Valeurs prises en charge&nbsp;: `chantons-en-eglise`, `chants-de-messe`, `scrolleur-chanteur`. |
+| `YOUTUBE_API_KEY` | Clé serveur ayant accès à YouTube Data API v3. Le formulaire propose le premier résultat vidéo de la recherche sur le titre et l’auteur, lorsqu’il est connu. En l’absence de clé ou si YouTube ne répond pas, le formulaire propose un lien vidéo déjà référencé pour le chant lorsqu’il en existe un, ainsi qu’un lien de recherche YouTube. |
 
-Le catalogue Chants de Messe fournit les métadonnées publiques de recherche. Les paroles sont proposées uniquement pour les sources activées, puis validées dans le formulaire avant enregistrement. BibleSlide n’a pas de connecteur configuré. Les réponses complètes du catalogue sont mises en cache pour 24 heures. Les pannes et les résultats incertains ont des messages distincts.
+La recherche d’un chant combine les crédits de Chantons en Église et les données de la bibliothèque. Les paroles proviennent des fiches de la bibliothèque ou des sources externes activées. Le bouton **Ajouter ces informations** renseigne l’auteur, la vidéo et les paroles en une action, dans les formulaires d’ajout et d’édition. Les paroles déjà présentes restent en place. Vérifiez la proposition avant d’enregistrer le chant.
 
 ## Import et rapports
 
