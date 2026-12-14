@@ -285,7 +285,7 @@ async function preparePage(name, preserveState = false) {
   app.innerHTML = `
     <div class="page-heading"><h1>Préparer une messe</h1><p class="page-intro">Choisissez une date, puis composez la célébration avec les chants disponibles.</p></div>
     <div class="form-row prep-fields">
-      <label>Date de messe<input id="mass-date" type="date" value="${escapeHtml(state.date)}"></label>
+      <label>Date de messe<input id="mass-date"  type="date" value="${escapeHtml(state.date)}"></label>
       <label>Titre de la préparation<input id="mass-title" value="${escapeHtml(state.selectionTitle || preparationTitle(state.date))}" maxlength="200"></label>
     </div>
     <section class="card time-context">
