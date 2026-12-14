@@ -460,7 +460,7 @@ function renderSummary() {
       ? 'Acclamation avant l’Évangile'
       : category.name);
   const warnings = missingRequired.length
-    ? `<div class="warning"><strong>À choisir :</strong><ul>${missingRequired.map(name => `<li>Chant ${escapeHtml(name)} — à choisir</li>`).join('')}</ul></div>`
+    ? `<div class="warning"><strong>À choisir :</strong><ul>${missingRequired.map(name => `<li>Chant ${escapeHtml(name)}</li>`).join('')}</ul></div>`
     : '';
   if (!state.selection.length) {
     node.innerHTML = `${warnings}<p class="empty">Aucun chant sélectionné.</p>`;
@@ -913,12 +913,14 @@ async function adminPage() {
     return;
   }
   const categories = await api('/api/admin/categories');
-  const [adminRules, songs, lyricsStatus] = await Promise.all([
+  const [adminRules, songs, lyricsStatus, lyricsProposals] = await Promise.all([
     api('/api/admin/rules'),
     api('/api/admin/songs'),
-    api('/api/admin/lyrics/status')
+    api('/api/admin/lyrics/status'),
+    api('/api/admin/lyrics/proposals')
   ]);
   const activeCategories = categories.filter(category => category.active);
+  const lyricsSourcesReady = lyricsStatus.providers.every(provider => provider.status === 'configured');
   app.innerHTML = `
     <div class="page-heading"><h1>Administration</h1><p class="page-intro">Gestion de la bibliothèque, des règles et des contenus du groupe.</p></div>
     <nav class="admin-subnav" aria-label="Sections d’administration">
@@ -929,14 +931,41 @@ async function adminPage() {
     </nav>
     <section class="card admin-section" id="admin-library">
       <div class="section-heading"><h2>Bibliothèque de chants</h2></div>
-      <p class="notice">${lyricsStatus.withLyrics} chants sur ${lyricsStatus.total} possèdent des paroles · ${lyricsStatus.recovered} récupérés automatiquement · ${lyricsStatus.running} en cours · ${lyricsStatus.retry} erreurs temporaires · ${lyricsStatus.ambiguous} ambiguïtés · ${lyricsStatus.notFound} introuvables</p>
+      <section class="lyrics-recovery-panel">
+        <h3>Récupération des paroles</h3>
+        <p class="notice">${lyricsStatus.withLyrics} chants sur ${lyricsStatus.total} possèdent des paroles · ${lyricsStatus.recovered} récupérés automatiquement · ${lyricsStatus.running} en cours · ${lyricsStatus.retry} erreurs temporaires · ${lyricsStatus.awaitingReview} à valider · ${lyricsStatus.needsRecheck} à retester · ${lyricsStatus.notFound} introuvables · ${lyricsStatus.sourceUnconfigured} sources non configurées</p>
+        <ul class="lyrics-provider-status">${lyricsStatus.providers.map(provider => `<li><strong>${escapeHtml(provider.name)}</strong> — ${escapeHtml(provider.status === 'configured' ? 'configurée' : 'à configurer')}${provider.reason ? ` : ${escapeHtml(provider.reason)}` : ''}</li>`).join('')}</ul>
+        ${lyricsStatus.providerAttempts.length ? `<details><summary>Historique des recherches par source</summary><ul class="lyrics-provider-status">${lyricsStatus.providerAttempts.map(item => `<li>${escapeHtml(item.provider)} — ${escapeHtml(item.status)} : ${item.count} · dernière activité ${escapeHtml(item.last_attempt || 'inconnue')}</li>`).join('')}</ul></details>` : ''}
+        <div class="toolbar">
+          <button type="button" class="secondary" data-retry-lyrics="temporary-error" ${lyricsStatus.retry ? '' : 'disabled'}>Relancer les erreurs (${lyricsStatus.retry})</button>
+          <button type="button" class="secondary" data-retry-lyrics="needs-recheck" ${lyricsStatus.needsRecheck ? '' : 'disabled'}>Retester les anciens résultats (${lyricsStatus.needsRecheck})</button>
+          <button type="button" class="secondary" data-retry-lyrics="not-found" ${lyricsStatus.notFound ? '' : 'disabled'}>Relancer les introuvables (${lyricsStatus.notFound})</button>
+          <button type="button" class="secondary" data-retry-lyrics="source-unconfigured" ${lyricsStatus.sourceUnconfigured && lyricsSourcesReady ? '' : 'disabled'}>Relancer les recherches incomplètes (${lyricsStatus.sourceUnconfigured})</button>
+        </div>
+        <h4>Propositions à vérifier (${lyricsProposals.length})</h4>
+        <div class="lyrics-review-queue">${lyricsProposals.length ? lyricsProposals.map(proposal => `
+          <article class="lyrics-review-item">
+            <h4>${escapeHtml(proposal.title)}${proposal.author ? ` — ${escapeHtml(proposal.author)}` : ''}</h4>
+            <p class="muted">${escapeHtml(proposal.detail || 'Validation requise')} · ${escapeHtml(proposal.result_status)}</p>
+            ${proposal.candidateError ? `<p class="warning">${escapeHtml(proposal.candidateError)}</p>` : ''}
+            ${proposal.candidates.length ? proposal.candidates.map((candidate,index) => `
+              <details class="lyrics-candidate">
+                <summary>${escapeHtml(candidate.title)} — ${escapeHtml(candidate.author || 'Auteur non identifié')} · ${escapeHtml(candidate.provider)} · score ${candidate.score}/100<br><span class="muted">${escapeHtml(candidate.reason || '')}</span></summary>
+                <pre>${escapeHtml(candidate.lyrics || 'Aucun texte fourni')}</pre>
+                ${candidate.url ? `<p><a href="${escapeHtml(candidate.url)}" target="_blank" rel="noopener noreferrer">Consulter la source</a></p>` : ''}
+                ${candidate.lyrics ? `<div class="toolbar"><button type="button" data-accept-lyrics="${escapeHtml(proposal.task_id)}" data-candidate-index="${index}">Valider ces paroles</button><button type="button" class="secondary" data-reject-lyrics="${escapeHtml(proposal.task_id)}">Refuser les propositions</button></div>` : ''}
+              </details>
+            `).join('') : '<p class="muted">Aucun texte exploitable enregistré. Relancez la recherche après configuration des sources.</p>'}
+          </article>
+        `).join('') : '<p class="empty">Aucune proposition à valider.</p>'}</div>
+      </section>
       <p class="muted">Les chants sans partition restent conservés et peuvent être complétés ici ; ils restent visibles dans la bibliothèque et la sélection avec un accès PDF indisponible.</p>
       <form id="song-form" class="admin-form">
         <h3 id="song-form-title">Ajouter un chant</h3><input type="hidden" name="editing_id">
         <div class="form-row"><label>Titre*<input name="title" required autocomplete="off"></label><label>Catégorie*<select name="category_id" required><option value="">Sélectionner une catégorie</option>${activeCategories.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('')}</select></label></div>
         <div class="toolbar"><button type="button" class="secondary" id="search-song-reference">Rechercher les informations du chant</button></div>
         <div id="song-reference-results" aria-live="polite"></div>
-        <label>Auteur<input name="author" maxlength="200"></label>
+        <div class="form-row"><label>Auteur<input name="author" maxlength="200"></label><label>Référence SECLI<input name="secli_reference" maxlength="40"></label></div>
         <div class="form-row"><label>Lien audio ou YouTube<input name="audio_url" type="url"></label><label>Partition PDF<input name="pdf" type="file" accept="application/pdf" required><span id="pdf-required-hint" class="muted">Requise pour créer ; facultative si une partition existe déjà.</span></label></div>
         <label>Paroles<textarea name="lyrics"></textarea></label>
         <fieldset class="liturgical-tag-fieldset"><legend>Temps liturgiques associés <span class="muted">(facultatif, selon les données vérifiées)</span></legend><div class="tag-choice-list">${liturgicalTagCheckboxes()}</div></fieldset>
@@ -1103,6 +1132,8 @@ async function adminPage() {
     const searchButton = event.currentTarget;
     const form = document.querySelector('#song-form');
     const title = form.elements.title.value.trim();
+    const author = form.elements.author.value.trim();
+    const secliReference = form.elements.secli_reference.value.trim();
     const results = document.querySelector('#song-reference-results');
     if (title.length < 2) {
       results.innerHTML = '<p class="warning">Saisissez un titre avant de lancer la recherche.</p>';
@@ -1112,15 +1143,24 @@ async function adminPage() {
     searchButton.disabled = true;
     results.innerHTML = '<p class="muted">Recherche des informations et des paroles…</p>';
     try {
-      const payload = await api(`/api/admin/song-reference-search?title=${encodeURIComponent(title)}`);
+      const payload = await api(`/api/admin/song-reference-search?title=${encodeURIComponent(title)}&author=${encodeURIComponent(author)}&secli_reference=${encodeURIComponent(secliReference)}`);
       const matches = payload.matches || [];
-      results.innerHTML = matches.length
-        ? `<ol class="metadata-results">${matches.map((item,index) => `<li><div><strong>${escapeHtml(item.title)}</strong><br><span class="muted">${escapeHtml(item.author || 'Auteur non identifié')} · ${escapeHtml(item.source)} · confiance ${item.confidence}%</span></div><div class="toolbar"><a class="button secondary" href="${escapeHtml(payload.youtubeSearchUrl)}" target="_blank" rel="noopener noreferrer">Voir YouTube</a><button type="button" class="secondary" data-apply-reference="${index}">Choisir</button></div></li>`).join('')}</ol>`
-        : `<p class="muted">Aucune correspondance suffisamment fiable. Complétez les champs manuellement.</p><a class="button secondary" href="${escapeHtml(payload.youtubeSearchUrl)}" target="_blank" rel="noopener noreferrer">Rechercher sur YouTube</a>`;
+      const providerWarnings = [
+        ...(payload.providerErrors || []).map(error => `${escapeHtml(error.provider)} — ${escapeHtml(error.message)}`),
+        ...(payload.providers || []).filter(provider => provider.status !== 'configured')
+          .map(provider => `${escapeHtml(provider.name)} non configurée${provider.reason ? ` : ${escapeHtml(provider.reason)}` : ''}`)
+      ];
+      const providerWarning = providerWarnings.length
+        ? `<p class="warning">Recherche partielle : ${providerWarnings.join('; ')}</p>`
+        : '';
+      results.innerHTML = providerWarning + (matches.length
+        ? `<ol class="metadata-results">${matches.map((item,index) => `<li><div><strong>${escapeHtml(item.title)}</strong><br><span class="muted">${escapeHtml(item.author || 'Auteur non identifié')} · ${escapeHtml(item.source)} · confiance ${item.confidence}% · ${escapeHtml(item.reason || '')}</span></div><details><summary>Vérifier la proposition</summary><pre>${escapeHtml(item.lyrics || 'Paroles non fournies')}</pre></details><div class="toolbar"><a class="button secondary" href="${escapeHtml(payload.youtubeSearchUrl)}" target="_blank" rel="noopener noreferrer">Voir YouTube</a><button type="button" class="secondary" data-apply-reference="${index}">Préremplir pour vérification</button></div></li>`).join('')}</ol>`
+        : `<p class="muted">Aucune correspondance suffisamment fiable. Complétez les champs manuellement.</p><a class="button secondary" href="${escapeHtml(payload.youtubeSearchUrl)}" target="_blank" rel="noopener noreferrer">Rechercher sur YouTube</a>`);
       document.querySelectorAll('[data-apply-reference]').forEach(button => button.addEventListener('click', () => {
         const item = matches[Number(button.dataset.applyReference)];
         form.elements.title.value = item.title;
         if (item.author) form.elements.author.value = item.author;
+        if (item.secliReference) form.elements.secli_reference.value = item.secliReference;
         if (item.lyrics) form.elements.lyrics.value = item.lyrics;
         results.innerHTML = `<p class="success">Informations préremplies depuis ${escapeHtml(item.source)}. Vérifiez les champs avant l’ajout.</p>`;
       }));
@@ -1130,6 +1170,55 @@ async function adminPage() {
       searchButton.disabled = false;
     }
   });
+  document.querySelectorAll('[data-retry-lyrics]').forEach(button => button.addEventListener('click', async () => {
+    const resultStatus = button.dataset.retryLyrics;
+    const label = resultStatus === 'not-found' ? 'introuvables'
+      : resultStatus === 'temporary-error' ? 'erreurs temporaires'
+        : resultStatus === 'needs-recheck' ? 'anciens résultats' : 'recherches incomplètes';
+    const count = resultStatus === 'not-found' ? lyricsStatus.notFound
+      : resultStatus === 'temporary-error' ? lyricsStatus.retry
+        : resultStatus === 'needs-recheck' ? lyricsStatus.needsRecheck : lyricsStatus.sourceUnconfigured;
+    if (!await confirmAction(`Relancer ${count} recherche(s) ${label} ? Aucune parole déjà présente ne sera remplacée.`, {
+      title: 'Confirmer la relance'
+    })) return;
+    try {
+      const result = await api('/api/admin/lyrics/retry', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ result_status: resultStatus, confirmed: true })
+      });
+      toast(`${result.queued} recherche(s) ajoutée(s) à la file.`);
+      await adminPage();
+    } catch (error) {
+      toast(error.data?.error || 'Relance impossible.');
+    }
+  }));
+  document.querySelectorAll('[data-accept-lyrics]').forEach(button => button.addEventListener('click', async () => {
+    if (!await confirmAction('Valider ces paroles ? Elles ne seront enregistrées que si la fiche est toujours vide.', {
+      title: 'Valider les paroles'
+    })) return;
+    try {
+      await api(`/api/admin/lyrics/proposals/${encodeURIComponent(button.dataset.acceptLyrics)}/accept`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ candidate_index: Number(button.dataset.candidateIndex) })
+      });
+      toast('Paroles validées et enregistrées.');
+      await adminPage();
+    } catch (error) {
+      toast(error.data?.error || 'Validation impossible.');
+    }
+  }));
+  document.querySelectorAll('[data-reject-lyrics]').forEach(button => button.addEventListener('click', async () => {
+    if (!await confirmAction('Refuser toutes les propositions pour ce chant ?', { title: 'Refuser les paroles' })) return;
+    try {
+      await api(`/api/admin/lyrics/proposals/${encodeURIComponent(button.dataset.rejectLyrics)}/reject`, { method: 'POST' });
+      toast('Propositions refusées.');
+      await adminPage();
+    } catch (error) {
+      toast(error.data?.error || 'Refus impossible.');
+    }
+  }));
   document.querySelectorAll('[data-edit-song]').forEach(button => button.addEventListener('click', () => {
     const song = songs.find(item => item.id === button.dataset.editSong);
     if (!song) return;
@@ -1138,6 +1227,7 @@ async function adminPage() {
     form.elements.title.value = song.title;
     form.elements.category_id.value = song.category_id;
     form.elements.author.value = song.author || '';
+    form.elements.secli_reference.value = song.secli_reference || '';
     form.elements.audio_url.value = song.audio_url || song.youtube_url || '';
     form.elements.lyrics.value = song.lyrics || '';
     if (form.elements.lyrics_source_url) form.elements.lyrics_source_url.value = song.lyrics_source_url || '';

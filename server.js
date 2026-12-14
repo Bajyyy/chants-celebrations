@@ -104,9 +104,12 @@ try {
 }
 await createDatabase();
 const lyricsSystem = new LyricsSystem();
-if (process.env.LYRICS_AUTOMATION !== '0' &&
+if (process.env.LYRICS_AUTOMATION === '1' &&
     process.env.NODE_ENV !== 'test' &&
-    !process.env.NODE_TEST_CONTEXT) lyricsSystem.start();
+    !process.env.NODE_TEST_CONTEXT &&
+    lyricsSystem.providerStatus().every(provider => provider.status === 'configured')) {
+  lyricsSystem.start();
+}
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -400,45 +403,27 @@ app.get('/api/admin/songs', requireAdmin, (_req, res) => {
 
 app.get('/api/admin/song-reference-search', requireAdmin, async (req, res) => {
   const title = String(req.query.title || '').trim();
+  const author = String(req.query.author || '').trim();
+  const secliReference = String(req.query.secli_reference || '').trim();
   if (title.length < 2 || title.length > 200) return sendError(res, 400, 'Saisissez un titre de 2 à 200 caractères.');
   try {
-    const matches = await lyricsSystem.searchReference(title);
+    const result = await lyricsSystem.searchReference(title, author, secliReference);
     res.json({
       title,
       youtubeSearchUrl: `https://www.youtube.com/results?search_query=${encodeURIComponent(title)}`,
-      matches
+      matches: result.matches,
+      providerErrors: result.providerErrors,
+      providers: result.providers
     });
   } catch (error) {
     res.json({
       title,
       youtubeSearchUrl: `https://www.youtube.com/results?search_query=${encodeURIComponent(title)}`,
       matches: [],
+      providerErrors: [{ provider: 'all', message: error.message }],
       warning: 'La recherche automatique est momentanément indisponible.'
     });
   }
-});
-
-app.get('/api/admin/lyrics/search', requireAdmin, (req, res) => {
-  const title = String(req.query.title || '').trim();
-  const author = String(req.query.author || '').trim();
-  if (title.length < 2 || title.length > 200) return sendError(res, 400, 'Titre requis pour préparer une recherche.');
-  const song = db.prepare('SELECT id FROM songs WHERE title=? AND active=1').get(title);
-  if (song) {
-    db.prepare(`
-      INSERT OR REPLACE INTO lyrics_lookup_tasks
-      (id,song_id,state,attempts,next_run_at,result_status,created_at,updated_at)
-      VALUES (?, ?, 'pending', 0, NULL, NULL, ?, ?)
-    `).run(crypto.randomUUID(), song.id, new Date().toISOString(), new Date().toISOString());
-  }
-  res.json({
-    status: 'search_started',
-    providers: [
-      { name: 'Scrolleur Chanteur', automated: true },
-      { name: 'Chants de Messe', automated: true },
-      { name: 'BibleSlide', automated: false, reason: 'Ce site fournit des textes bibliques, pas un catalogue de cantiques.' }
-    ],
-    notice: 'Recherche automatique lancée en arrière-plan.'
-  });
 });
 
 app.get('/api/admin/lyrics/status', requireAdmin, (_req, res) => {
@@ -447,9 +432,140 @@ app.get('/api/admin/lyrics/status', requireAdmin, (_req, res) => {
   const recovered = db.prepare("SELECT COUNT(*) AS count FROM songs WHERE active=1 AND lyrics_origin='automatic'").get().count;
   const running = db.prepare("SELECT COUNT(*) AS count FROM lyrics_lookup_tasks WHERE state='running'").get().count;
   const retry = db.prepare("SELECT COUNT(*) AS count FROM lyrics_lookup_tasks WHERE state='retry'").get().count;
-  const ambiguous = db.prepare("SELECT COUNT(*) AS count FROM lyrics_lookup_tasks WHERE result_status='ambiguous'").get().count;
+  const awaitingReview = db.prepare("SELECT COUNT(*) AS count FROM lyrics_lookup_tasks WHERE result_status IN ('awaiting-review','ambiguous')").get().count;
   const notFound = db.prepare("SELECT COUNT(*) AS count FROM lyrics_lookup_tasks WHERE result_status='not-found'").get().count;
-  res.json({ total, withLyrics, recovered, running, retry, ambiguous, notFound });
+  const needsRecheck = db.prepare("SELECT COUNT(*) AS count FROM lyrics_lookup_tasks WHERE result_status='needs-recheck'").get().count;
+  const sourceUnconfigured = db.prepare("SELECT COUNT(*) AS count FROM lyrics_lookup_tasks WHERE result_status='source-unconfigured'").get().count;
+  const providerAttempts = db.prepare(`
+    SELECT provider, status, COUNT(*) AS count, MAX(attempted_at) AS last_attempt
+    FROM lyrics_lookup_attempts GROUP BY provider, status
+    ORDER BY provider, status
+  `).all();
+  res.json({
+    total, withLyrics, recovered, running, retry, awaitingReview, notFound, needsRecheck, sourceUnconfigured,
+    providerAttempts,
+    providers: lyricsSystem.providerStatus()
+  });
+});
+
+app.get('/api/admin/lyrics/proposals', requireAdmin, (_req, res) => {
+  const rows = db.prepare(`
+    SELECT t.id AS task_id, t.song_id, t.result_status, t.detail, t.updated_at,
+           t.candidate_json, s.title, s.author, s.secli_reference
+    FROM lyrics_lookup_tasks t
+    JOIN songs s ON s.id=t.song_id
+    WHERE t.result_status IN ('awaiting-review','ambiguous')
+      AND s.active=1 AND (s.lyrics IS NULL OR trim(s.lyrics)='')
+    ORDER BY t.updated_at DESC, s.title
+    LIMIT 100
+  `).all();
+  const proposals = rows.map(row => {
+    try {
+      return { ...row, candidates: JSON.parse(row.candidate_json || '[]'), candidateError: null };
+    } catch (error) {
+      return { ...row, candidates: [], candidateError: `Propositions illisibles : ${error.message}` };
+    }
+  });
+  res.json(proposals);
+});
+
+app.post('/api/admin/lyrics/proposals/:taskId/accept', requireAdmin, (req, res) => {
+  const task = db.prepare(`
+    SELECT t.*, s.title AS song_title, s.lyrics AS current_lyrics
+    FROM lyrics_lookup_tasks t JOIN songs s ON s.id=t.song_id
+    WHERE t.id=? AND s.active=1
+  `).get(req.params.taskId);
+  if (!task) return sendError(res, 404, 'Proposition introuvable.');
+  if (!['awaiting-review','ambiguous'].includes(task.result_status)) {
+    return sendError(res, 409, 'Cette proposition n’est plus en attente de validation.');
+  }
+  if (task.current_lyrics?.trim()) return sendError(res, 409, 'Des paroles existent déjà; elles ne seront pas remplacées.');
+  const candidateIndex = Number(req.body?.candidate_index);
+  if (!Number.isInteger(candidateIndex) || candidateIndex < 0) return sendError(res, 400, 'Choix de proposition invalide.');
+  let candidates;
+  try {
+    candidates = JSON.parse(task.candidate_json || '[]');
+  } catch (error) {
+    return sendError(res, 409, `Propositions illisibles : ${error.message}`);
+  }
+  const candidate = candidates[candidateIndex];
+  if (!candidate?.lyrics?.trim()) return sendError(res, 400, 'Cette proposition ne contient pas de paroles à valider.');
+  const now = new Date().toISOString();
+  const update = db.prepare(`
+    UPDATE songs SET lyrics=?, lyrics_origin='reviewed', lyrics_source_url=?,
+      lyrics_status='filled', updated_at=?
+    WHERE id=? AND (lyrics IS NULL OR trim(lyrics)='')
+  `).run(String(candidate.lyrics).slice(0, 100000), String(candidate.url || '').slice(0, 2048) || null, now, task.song_id);
+  if (update.changes !== 1) return sendError(res, 409, 'La fiche a été modifiée; les paroles existantes sont conservées.');
+  db.prepare(`
+    UPDATE lyrics_lookup_tasks
+    SET state='done', result_status='reviewed', detail=?, updated_at=?
+    WHERE id=?
+  `).run(`Proposition validée par l’administrateur : ${candidate.provider || 'source inconnue'}.`, now, task.id);
+  db.prepare(`
+    INSERT INTO lyrics_lookup_attempts
+      (id,song_id,status,provider,candidate_url,detail,attempted_at)
+    VALUES (?,?,'reviewed',?,?,?,?)
+  `).run(crypto.randomUUID(), task.song_id, candidate.provider || 'unknown',
+    candidate.url || null, 'Paroles validées par un administrateur.', now);
+  res.json({ ok: true, song_id: task.song_id, status: 'reviewed' });
+});
+
+app.post('/api/admin/lyrics/proposals/:taskId/reject', requireAdmin, (req, res) => {
+  const task = db.prepare(`
+    SELECT t.id, t.song_id, t.result_status, s.lyrics
+    FROM lyrics_lookup_tasks t JOIN songs s ON s.id=t.song_id
+    WHERE t.id=? AND s.active=1
+  `).get(req.params.taskId);
+  if (!task) return sendError(res, 404, 'Proposition introuvable.');
+  if (!['awaiting-review','ambiguous'].includes(task.result_status)) {
+    return sendError(res, 409, 'Cette proposition n’est plus en attente de validation.');
+  }
+  const now = new Date().toISOString();
+  db.prepare(`
+    UPDATE lyrics_lookup_tasks SET state='done', result_status='rejected',
+      detail='Propositions refusées par un administrateur.', updated_at=? WHERE id=?
+  `).run(now, task.id);
+  db.prepare(`
+    INSERT INTO lyrics_lookup_attempts
+      (id,song_id,status,provider,detail,attempted_at)
+    VALUES (?,?,'rejected','admin',?,?)
+  `).run(crypto.randomUUID(), task.song_id, 'Proposition de paroles refusée.', now);
+  res.json({ ok: true, song_id: task.song_id, status: 'rejected' });
+});
+
+app.post('/api/admin/lyrics/retry', requireAdmin, (req, res) => {
+  const resultStatus = String(req.body?.result_status || '');
+  if (!['not-found','temporary-error','source-unconfigured','needs-recheck'].includes(resultStatus)) {
+    return sendError(res, 400, 'Le statut à relancer est invalide.');
+  }
+  if (req.body?.confirmed !== true) return sendError(res, 400, 'Confirmez explicitement la relance.');
+  if (resultStatus === 'source-unconfigured' &&
+      lyricsSystem.providerStatus().some(provider => provider.status !== 'configured')) {
+    return sendError(res, 409, 'Configurez toutes les sources avant de relancer les recherches incomplètes.');
+  }
+  const now = new Date().toISOString();
+  const eligible = db.prepare(`
+    SELECT t.id, t.song_id
+    FROM lyrics_lookup_tasks t JOIN songs s ON s.id=t.song_id
+    WHERE t.result_status=? AND s.active=1 AND (s.lyrics IS NULL OR trim(s.lyrics)='')
+  `).all(resultStatus);
+  if (!eligible.length) return res.json({ queued: 0, result_status: resultStatus });
+  db.prepare(`
+    INSERT INTO lyrics_lookup_attempts (id,song_id,status,provider,detail,attempted_at)
+    SELECT lower(hex(randomblob(16))), t.song_id, 'queued', 'admin', ?, ?
+    FROM lyrics_lookup_tasks t JOIN songs s ON s.id=t.song_id
+    WHERE t.result_status=? AND s.active=1 AND (s.lyrics IS NULL OR trim(s.lyrics)='')
+  `).run(`Relance confirmée pour ${resultStatus}.`, now, resultStatus);
+  const queued = db.prepare(`
+    UPDATE lyrics_lookup_tasks
+    SET state='pending', attempts=0, next_run_at=NULL, result_status='queued',
+        candidate_json=NULL, detail='Relance demandée par un administrateur.', updated_at=?
+    WHERE result_status=? AND song_id IN (
+      SELECT id FROM songs WHERE active=1 AND (lyrics IS NULL OR trim(lyrics)='')
+    )
+  `).run(now, resultStatus).changes;
+  res.json({ queued, result_status: resultStatus });
 });
 
 app.get('/api/songs/:id', (req, res) => {
@@ -471,6 +587,7 @@ app.get('/api/songs/:id', (req, res) => {
 app.post('/api/songs', requireAdmin, upload.single('pdf'), (req, res) => {
   const title = String(req.body?.title || '').trim();
   const categoryId = String(req.body?.category_id || '');
+  const secliReference = String(req.body?.secli_reference || '').trim().slice(0, 40) || null;
   const rawAudioUrl = req.body?.audio_url ?? req.body?.youtube_url;
   const audioLinks = parseAudioLink(rawAudioUrl);
   const liturgicalTags = parseLiturgicalTags(req.body?.liturgical_tags);
@@ -498,15 +615,15 @@ app.post('/api/songs', requireAdmin, upload.single('pdf'), (req, res) => {
   fs.writeFileSync(path.join(storageDirectory, filename), req.file.buffer, { flag: 'wx' });
   const now = new Date().toISOString();
   db.prepare(`
-    INSERT INTO songs (id, title, author, composer, category_id, pdf_filename, lyrics, lyrics_origin, lyrics_source_url, lyrics_status, audio_url, youtube_url, validation_status, active, created_at, updated_at, liturgical_tags)
-    VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', 1, ?, ?, ?)
+    INSERT INTO songs (id, title, author, composer, category_id, pdf_filename, lyrics, lyrics_origin, lyrics_source_url, lyrics_status, audio_url, youtube_url, validation_status, active, created_at, updated_at, liturgical_tags, secli_reference)
+    VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', 1, ?, ?, ?, ?)
   `).run(id, title, String(req.body.author || '').trim().slice(0, 200) || null, categoryId, filename,
     String(req.body.lyrics || '').slice(0, 100000) || null,
     req.body.lyrics ? (req.body.lyrics_origin === 'manual' ? 'manual' : 'unknown') : null,
     String(req.body.lyrics_source_url || '').slice(0, 2048) || null,
     req.body.lyrics ? 'filled' : 'missing',
     audioLinks?.audioUrl || null,
-    audioLinks?.youtubeUrl || null, now, now, JSON.stringify(liturgicalTags));
+    audioLinks?.youtubeUrl || null, now, now, JSON.stringify(liturgicalTags), secliReference);
   if (!String(req.body.lyrics || '').trim()) {
     const now = new Date().toISOString();
     db.prepare(`
@@ -556,6 +673,7 @@ app.patch('/api/songs/:id', requireAdmin, upload.single('pdf'), (req, res) => {
     UPDATE songs SET title = ?, author = CASE WHEN ? = 1 THEN ? ELSE author END,
     category_id = ?,
     pdf_filename = COALESCE(?, pdf_filename),
+    secli_reference = CASE WHEN ? = 1 THEN ? ELSE secli_reference END,
     lyrics = CASE WHEN ? = 1 THEN ? ELSE lyrics END,
     lyrics_origin = CASE WHEN ? = 1 THEN ? ELSE lyrics_origin END,
     lyrics_source_url = CASE WHEN ? = 1 THEN ? ELSE lyrics_source_url END,
@@ -569,6 +687,8 @@ app.patch('/api/songs/:id', requireAdmin, upload.single('pdf'), (req, res) => {
     title,
     Object.hasOwn(req.body || {}, 'author') ? 1 : 0, String(req.body?.author || '').trim().slice(0, 200) || null,
     categoryId, filename,
+    Object.hasOwn(req.body || {}, 'secli_reference') ? 1 : 0,
+    String(req.body?.secli_reference || '').trim().slice(0, 40) || null,
     Object.hasOwn(req.body || {}, 'lyrics') ? 1 : 0, String(req.body?.lyrics || '').slice(0, 100000) || null,
     Object.hasOwn(req.body || {}, 'lyrics_origin') ? 1 : 0, req.body?.lyrics_origin === 'manual' ? 'manual' : null,
     Object.hasOwn(req.body || {}, 'lyrics_source_url') ? 1 : 0, String(req.body?.lyrics_source_url || '').slice(0, 2048) || null,

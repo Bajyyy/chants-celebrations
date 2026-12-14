@@ -1,5 +1,14 @@
 # État du projet
 
+Date : 13 décembre 2026 — correction du système de récupération des paroles
+
+- Corrige le rapprochement des titres (accents, ponctuation, variantes), le score auteur/SECLI et la gestion des erreurs fournisseurs; les correspondances insuffisamment fiables sont soumises à validation.
+- Ajoute une file d’approbation, les actions admin de validation/refus, le suivi des fournisseurs et la relance explicite des erreurs et anciens résultats; les paroles déjà enregistrées ne sont jamais remplacées.
+- Migration 11 ajoute la référence SECLI; migration 12 reclasse les anciens résultats « introuvable »/« ambigu » en « à retester », sans démarrer de recherche.
+- Aucune récupération massive n’a été lancée et aucune base ou parole de production n’a été modifiée. Le worker est désormais désactivé par défaut; son démarrage exige `LYRICS_AUTOMATION=1` et trois fournisseurs configurés.
+- Scrolleur Chanteur et Chants de Messe ont des connecteurs existants. BibleSlide reste non configuré : le catalogue/API exact n’a pas été identifié, donc l’intégration réelle du troisième fournisseur et toute collecte associée restent incomplètes.
+- Tests ciblés puis suite complète : 34/34 réussis. `node --check`, `docker compose config --quiet` et `docker compose build` réussis. Aucune récupération en ligne ni test de déploiement QNAP effectué.
+
 Date : 13 décembre 2026 — téléchargement des partitions autorisées
 
 - 251 chants actifs et 19 catégories; intégrité SQLite vérifiée (`PRAGMA integrity_check = ok`).

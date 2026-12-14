@@ -162,6 +162,8 @@ export async function createDatabase() {
   applyMigration8();
   applyMigration9();
   applyMigration10();
+  applyMigration11();
+  applyMigration12();
   save();
 }
 
@@ -456,6 +458,26 @@ function applyMigration10() {
     )
   `);
   rawDb.run("INSERT INTO migrations (version, applied_at) VALUES (10, CURRENT_TIMESTAMP)");
+}
+
+function applyMigration11() {
+  const migration = rawDb.exec('SELECT version FROM migrations WHERE version = 11')[0]?.values[0]?.[0];
+  if (migration) return;
+  const songColumns = rawDb.exec('PRAGMA table_info(songs)')[0]?.values.map(row => row[1]) || [];
+  if (!songColumns.includes('secli_reference')) rawDb.run('ALTER TABLE songs ADD COLUMN secli_reference TEXT');
+  rawDb.run("INSERT INTO migrations (version, applied_at) VALUES (11, CURRENT_TIMESTAMP)");
+}
+
+function applyMigration12() {
+  const migration = rawDb.exec('SELECT version FROM migrations WHERE version = 12')[0]?.values[0]?.[0];
+  if (migration) return;
+  rawDb.run(`
+    UPDATE lyrics_lookup_tasks
+    SET result_status='needs-recheck',
+        detail='Ancien résultat à relancer avec la recherche corrigée.'
+    WHERE result_status IN ('not-found','ambiguous')
+  `);
+  rawDb.run("INSERT INTO migrations (version, applied_at) VALUES (12, CURRENT_TIMESTAMP)");
 }
 
 function seedCategories() {

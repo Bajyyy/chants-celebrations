@@ -34,7 +34,7 @@ test('regroupe les incompatibilités par catégorie sans exposer de titres de ch
 
   const notices = summarizeIncompatibilities(categories, { season: 'advent' });
   assert.deepEqual(notices.map(item => item.message), [
-    'Gloria écarté pendant l’Avent.',
+    'Pas de Gloria pendant l’Avent.',
     'Alléluia : certains chants écartés pendant l’Avent.'
   ]);
   assert.equal(notices.length, 2);
@@ -49,7 +49,7 @@ test('le contexte du message suit la saison réellement associée à la règle',
     songs: []
   }];
   const [notice] = summarizeIncompatibilities(categories, { season: 'lent' });
-  assert.equal(notice.message, 'Gloria écarté pendant le Carême.');
+  assert.equal(notice.message, 'Pas de Gloria pendant le Carême.');
   assert.doesNotMatch(notice.message, /Avent/);
 });
 
@@ -69,11 +69,11 @@ test('les célébrations propres et les règles de portée générale ne reçoiv
     summary: 'Veillée pascale',
     hasOwnCelebration: true
   });
-  assert.equal(notice.message, 'Gloria écarté pour la célébration « Veillée pascale ».');
+  assert.equal(notice.message, 'Pas de Gloria pour la célébration « Veillée pascale ».');
 
   categories[0].decision.rules = [{ status: 'incompatible', scope: 'all' }];
   const [generalNotice] = summarizeIncompatibilities(categories, { season: 'lent' });
-  assert.equal(generalNotice.message, 'Gloria écarté dans ce contexte.');
+  assert.equal(generalNotice.message, 'Pas de Gloria dans ce contexte.');
 });
 
 test('le menu Gloria garde une note courte et ne répète pas la formulation supprimée', () => {

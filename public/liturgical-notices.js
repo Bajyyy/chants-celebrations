@@ -38,7 +38,7 @@ export function summarizeIncompatibilities(categories, context) {
       const phrase = liturgicalContextPhrase(context, category.decision);
       const message = category.id === 'gloria'
         ? `Gloria écarté ${phrase}.`
-        : `La catégorie « ${category.name} » est écartée ${phrase}.`;
+        : `Pas de « ${category.name} » pendant ce temps ${phrase}.`;
       return [{ categoryId: category.id, message }];
     }
 

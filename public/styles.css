@@ -239,6 +239,15 @@ button:disabled, .button[aria-disabled="true"] { opacity: .58; cursor: not-allow
 .admin-section[hidden] { display: none !important; }
 .admin-form { margin: 16px 0; }
 .admin-song-search { max-width: 500px; }
+.lyrics-recovery-panel { display: grid; gap: 12px; margin: 16px 0 22px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: #f7f8f3; }
+.lyrics-recovery-panel h3, .lyrics-recovery-panel h4 { margin: 0; }
+.lyrics-provider-status { display: grid; gap: 4px; margin: 0; padding-left: 20px; font-size: .9rem; }
+.lyrics-review-queue { display: grid; gap: 10px; }
+.lyrics-review-item { display: grid; gap: 9px; padding: 13px; border: 1px solid var(--line); border-radius: 11px; background: white; }
+.lyrics-review-item h4, .lyrics-review-item p { margin: 0; }
+.lyrics-candidate { padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: #fffefa; }
+.lyrics-candidate summary { cursor: pointer; }
+.lyrics-candidate pre { max-height: 340px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; border-radius: 8px; background: #f3f5f2; font: inherit; }
 .admin-login-page { display: grid; gap: 24px; }
 .admin-login-wrap { display: grid; gap: 12px; width: min(100%, 460px); margin: 0 auto; }
 .login-notice { margin: 0; padding: 10px 13px; border-radius: 10px; font-size: .9rem; }

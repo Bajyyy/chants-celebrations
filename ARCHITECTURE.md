@@ -58,9 +58,11 @@ Après confirmation explicite des droits le 13 décembre 2026, 86 sources Excel 
 
 `PDF_DUPLICATES_REPORT.md` et `.json` regroupent les PDF par SHA-256. Les doublons préexistants sont conservés; un nouveau téléchargement identique à un PDF déjà présent est signalé sans écraser l’ancien fichier.
 
-La récupération des paroles utilise une file persistante `lyrics_lookup_tasks`, un historique `lyrics_lookup_attempts` et un cache `lyrics_lookup_cache`. Le worker redémarre automatiquement, reprend les erreurs avec délai exponentiel et ne touche pas aux paroles déjà présentes.
+La récupération des paroles utilise une file persistante `lyrics_lookup_tasks`, un historique `lyrics_lookup_attempts` et un cache `lyrics_lookup_cache`. Scrolleur Chanteur et Chants de Messe disposent de connecteurs; BibleSlide reste non configuré car son catalogue/API exact n’est pas identifié. Le worker est désactivé par défaut et ne démarre qu’avec `LYRICS_AUTOMATION=1` et lorsque tous les fournisseurs déclarés sont configurés. Il ne faut pas activer de récupération massive avant configuration et vérification des sources.
 
-La migration 9 ajoute la provenance des paroles (`lyrics_origin`, `lyrics_source_url`, `lyrics_status`) et une table d’historique des recherches. Aucun fournisseur tiers n’est scrappé automatiquement : les recherches proposées sont des liens externes destinés à une vérification manuelle, conformément aux autorisations des fournisseurs.
+Les rapprochements normalisent les accents et la ponctuation, prennent en compte les variantes de titres, les auteurs et les références SECLI lorsqu’elles sont fournies par la fiche ou la source. Une panne fournisseur devient une erreur temporaire avec reprise exponentielle, jamais un résultat « introuvable ». Les résultats faibles ou ambigus restent en file de validation; l’acceptation admin n’écrit que si les paroles sont encore vides.
+
+La migration 9 ajoute la provenance des paroles (`lyrics_origin`, `lyrics_source_url`, `lyrics_status`) et l’historique des recherches; la migration 11 ajoute la référence SECLI et la migration 12 rend les anciens résultats « introuvable »/« ambigu » relançables sans lancer le worker. Les paroles existantes ne sont pas modifiées par ces migrations.
 
 `scripts/import-excel.js` lit le classeur fourni et l’archive ZIP sans modifier les originaux. Les catégories source sont traduites par une table explicite; les entrées/sorties peuvent produire deux fiches liées à la même identité source, sans fusionner des chants semblables. Les liens audio HTTP(S) et les métadonnées source sont conservés.
 

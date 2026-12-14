@@ -12,6 +12,74 @@ function normalize(value) {
     .replace(/\s+/g, ' ');
 }
 
+function normalizeReference(value) {
+  return normalize(value).replace(/\s/g, '');
+}
+
+function titleVariants(value) {
+  const variants = new Set([normalize(value)]);
+  variants.add(normalize(String(value || '').replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')));
+  variants.add(normalize(String(value || '').split(/\s+[—–]\s+/, 1)[0]));
+  return [...variants].filter(Boolean);
+}
+
+function titleSimilarity(left, right) {
+  const leftVariants = titleVariants(left);
+  const rightVariants = new Set(titleVariants(right));
+  if (leftVariants.some(variant => rightVariants.has(variant))) return 80;
+
+  const stopWords = new Set(['a', 'au', 'aux', 'de', 'des', 'du', 'la', 'le', 'les', 'l', 'un', 'une']);
+  const leftTokens = new Set(normalize(left).split(' ').filter(token => token.length > 1 && !stopWords.has(token)));
+  const rightTokens = new Set(normalize(right).split(' ').filter(token => token.length > 1 && !stopWords.has(token)));
+  if (!leftTokens.size || !rightTokens.size) return 0;
+  const common = [...leftTokens].filter(token => rightTokens.has(token)).length;
+  return Math.round((2 * common / (leftTokens.size + rightTokens.size)) * 70);
+}
+
+export function scoreLyricsMatch(song, candidate) {
+  const songSecli = normalizeReference(song.secli_reference || song.secli || '');
+  const candidateSecli = normalizeReference(
+    candidate.secli_reference || candidate.secliReference || candidate.secli || candidate.reference || ''
+  );
+  const secliExact = Boolean(songSecli && candidateSecli && songSecli === candidateSecli);
+  const titleScore = titleSimilarity(song.title, candidate.title);
+  const exactTitle = titleVariants(song.title).some(variant => titleVariants(candidate.title).includes(variant));
+  const songAuthor = normalize(song.author);
+  const candidateAuthor = normalize(candidate.author);
+  const authorExact = Boolean(songAuthor && candidateAuthor && songAuthor === candidateAuthor);
+  const authorCompatible = Boolean(songAuthor && candidateAuthor &&
+    (songAuthor.includes(candidateAuthor) || candidateAuthor.includes(songAuthor)));
+  const authorConflict = Boolean(songAuthor && candidateAuthor && !authorCompatible);
+
+  let score = secliExact ? 100 : titleScore;
+  const reasons = [];
+  if (secliExact) reasons.push('Référence SECLI exacte');
+  if (exactTitle) reasons.push('Titre exact après normalisation ou retrait d’une variante');
+  else if (titleScore >= 45) reasons.push('Titres proches');
+  if (authorExact) {
+    score = Math.min(100, score + 20);
+    reasons.push('Auteur exact');
+  } else if (authorCompatible) {
+    score = Math.min(100, score + 10);
+    reasons.push('Auteur compatible');
+  } else if (authorConflict) {
+    score = Math.max(0, score - 10);
+    reasons.push('Auteur différent');
+  } else if (songAuthor || candidateAuthor) {
+    reasons.push('Auteur incomplet');
+  }
+
+  return {
+    score,
+    exactTitle,
+    secliExact,
+    authorExact,
+    authorConflict,
+    highConfidence: !authorConflict && (secliExact || (exactTitle && authorExact)),
+    reason: reasons.join(' · ') || 'Correspondance de titre insuffisante'
+  };
+}
+
 function stripHtml(value) {
   return String(value || '')
     .replace(/<br\s*\/?>/gi, '\n')
@@ -23,6 +91,11 @@ function stripHtml(value) {
     .replace(/\u00a0/g, ' ')
     .replace(/[ \t]+\n/g, '\n')
     .trim();
+}
+
+function extractSecliReference(value) {
+  const match = String(value || '').match(/(?:réf(?:érence)?\s*secli|secli)\s*(?:n[°o]?\s*)?[:#-]?\s*([a-z]\s*\d{1,4}(?:\s*[-–]\s*\d{1,2})?)/i);
+  return match ? match[1].replace(/\s+/g, '').replace(/[–]/g, '-').toUpperCase() : '';
 }
 
 async function fetchText(url, timeout = 10000) {
@@ -72,6 +145,7 @@ export class LyricsSystem {
       titleKey: normalize(item.title),
       author: item.writer || item.publisher || '',
       authorKey: normalize(item.writer || item.publisher || ''),
+      secliReference: item.secliReference || item.secli || item.secli_code || item.reference || '',
       lyrics: Array.isArray(item.lyrics)
         ? item.lyrics.map(line => stripHtml(line.text)).join('\n\n')
         : '',
@@ -92,6 +166,7 @@ export class LyricsSystem {
           slug: match[1],
           title: stripHtml(match[2]),
           author: stripHtml(match[3] || ''),
+          secliReference: extractSecliReference(match[4]),
           excerpt: stripHtml(match[4]),
           url: `https://chantsdemesse.fr${match[1]}`,
           provider: 'Chants de Messe'
@@ -103,82 +178,125 @@ export class LyricsSystem {
     return index;
   }
 
-  async searchReference(title) {
-    const key = normalize(title);
+  async searchReference(title, author = '', secliReference = '') {
+    const song = { title, author, secli_reference: secliReference };
     const matches = [];
+    const providerErrors = [];
     try {
       const scrolleur = await this.loadScrolleur();
-      for (const item of scrolleur.filter(candidate => normalize(candidate.title) === key)) {
+      for (const item of scrolleur) {
+        const match = scoreLyricsMatch(song, item);
+        if (match.score < 45 || !item.lyrics) continue;
         matches.push({
           title: item.title,
           author: item.author || '',
-          lyrics: item.lyrics || '',
-          source: 'Scrolleur Chanteur',
+          secliReference: item.secliReference || '',
+          lyrics: item.lyrics,
+          source: item.provider,
           sourceUrl: item.url,
-          confidence: item.author ? 95 : 90
+          confidence: match.score,
+          reason: match.reason,
+          highConfidence: match.highConfidence
         });
       }
-    } catch {}
+    } catch (error) {
+      providerErrors.push({ provider: 'Scrolleur Chanteur', message: error.message });
+    }
     try {
       const dm = await this.loadChantsDeMesse();
-      for (const item of dm.filter(candidate => normalize(candidate.title) === key).slice(0, 3)) {
+      const candidates = dm.map(item => ({ item, match: scoreLyricsMatch(song, item) }))
+        .filter(({ match }) => match.score >= 45)
+        .sort((left, right) => right.match.score - left.match.score)
+        .slice(0, 5);
+      for (const { item, match } of candidates) {
         const html = await fetchText(item.url, 12000);
         const heading = html.match(/<h1[^>]*>(.*?)<\/h1>/s);
         const paragraphs = [...html.matchAll(/<h1[^>]*>.*?<\/h1>(.*?)(?:<h2|<section)/gs)]
           .map(match => stripHtml(match[1])).filter(Boolean);
+        const secliReference = item.secliReference || extractSecliReference(html);
+        const candidateTitle = heading ? stripHtml(heading[1]) : item.title;
+        const match = scoreLyricsMatch(song, { ...item, title: candidateTitle, secliReference });
         matches.push({
-          title: heading ? stripHtml(heading[1]) : item.title,
+          title: candidateTitle,
           author: item.author || '',
+          secliReference,
           lyrics: paragraphs.join('\n\n') || '',
           source: 'Chants de Messe',
           sourceUrl: item.url,
-          confidence: item.author ? 96 : 92
+          confidence: match.score,
+          reason: match.reason,
+          highConfidence: match.highConfidence
         });
       }
-    } catch {}
+    } catch (error) {
+      providerErrors.push({ provider: 'Chants de Messe', message: error.message });
+    }
     const unique = new Map();
     for (const match of matches) {
       const matchKey = `${normalize(match.title)}|${normalize(match.author)}|${normalize(match.lyrics)}`;
       if (!unique.has(matchKey)) unique.set(matchKey, match);
     }
-    return [...unique.values()].sort((a, b) => b.confidence - a.confidence);
+    return {
+      matches: [...unique.values()].sort((a, b) => b.confidence - a.confidence),
+      providerErrors,
+      providers: this.providerStatus()
+    };
   }
 
-  score(song, candidate) {
-    const titleKey = normalize(song.title);
-    let score = 0;
-    if (normalize(candidate.title) === titleKey) score += 70;
-    if (candidate.authorKey && normalize(song.author) && normalize(candidate.author) === normalize(song.author)) score += 20;
-    if (normalize(candidate.author) && normalize(song.author) &&
-        normalize(candidate.author).includes(normalize(song.author))) score += 10;
-    if (score === 70 && !song.author) score += 5;
-    return score;
+  providerStatus() {
+    return [
+      { name: 'Scrolleur Chanteur', automated: true, status: 'configured' },
+      { name: 'Chants de Messe', automated: true, status: 'configured' },
+      {
+        name: 'BibleSlide',
+        automated: false,
+        status: 'unconfigured',
+        reason: 'Le catalogue/API exact n’est pas identifié; aucune requête n’est envoyée.'
+      }
+    ];
   }
 
   async resolveCandidates(song) {
     const candidates = [];
+    const providerErrors = [];
     try {
       const scrolleur = await this.loadScrolleur();
-      for (const item of scrolleur.filter(candidate => normalize(candidate.title) === normalize(song.title))) {
-        candidates.push({ ...item, score: this.score(song, item) });
+      for (const item of scrolleur) {
+        const match = scoreLyricsMatch(song, item);
+        if (!item.lyrics || match.score < 45) continue;
+        candidates.push({ ...item, ...match });
       }
     } catch (error) {
       this.recordAttempt(song.id, 'temporary-error', 'Scrolleur Chanteur', error.message);
+      providerErrors.push({ provider: 'Scrolleur Chanteur', message: error.message });
     }
     try {
       const dm = await this.loadChantsDeMesse();
-      for (const item of dm.filter(candidate => normalize(candidate.title) === normalize(song.title))) {
-        const html = await fetchText(item.url, 12000);
+      const possibleMatches = dm.map(item => ({ item, match: scoreLyricsMatch(song, item) }))
+        .filter(({ match }) => match.score >= 45)
+        .sort((left, right) => right.match.score - left.match.score)
+        .slice(0, 5);
+      for (const { item, match } of possibleMatches) {
+        let html;
+        try {
+          html = await fetchText(item.url, 12000);
+        } catch (error) {
+          this.recordAttempt(song.id, 'temporary-error', 'Chants de Messe', error.message, item.url);
+          providerErrors.push({ provider: 'Chants de Messe', message: error.message, url: item.url });
+          continue;
+        }
         const heading = html.match(/<h1[^>]*>(.*?)<\/h1>/s);
         const paragraphs = [...html.matchAll(/<p>(.*?)<\/p>/gs)].map(match => stripHtml(match[1])).filter(Boolean);
-        if (heading) item.title = stripHtml(heading[1]);
+        const title = heading ? stripHtml(heading[1]) : item.title;
         const lyrics = paragraphs.join('\n\n');
-        candidates.push({ ...item, lyrics, score: this.score(song, item) });
+        const enrichedItem = { ...item, title, secliReference: item.secliReference || extractSecliReference(html) };
+        if (lyrics) candidates.push({ ...enrichedItem, lyrics, ...scoreLyricsMatch(song, enrichedItem) });
       }
     } catch (error) {
       this.recordAttempt(song.id, 'temporary-error', 'Chants de Messe', error.message);
+      providerErrors.push({ provider: 'Chants de Messe', message: error.message });
     }
-    return candidates.filter(candidate => candidate.lyrics && candidate.score >= 75);
+    return { candidates, providerErrors, providers: this.providerStatus() };
   }
 
   recordAttempt(songId, status, provider, detail, candidateUrl = null) {
@@ -194,7 +312,7 @@ export class LyricsSystem {
     this.running = true;
     try {
       const tasks = db.prepare(`
-        SELECT t.*, s.title, s.author, s.lyrics
+        SELECT t.*, s.title, s.author, s.lyrics, s.secli_reference
         FROM lyrics_lookup_tasks t
         JOIN songs s ON s.id=t.song_id
         WHERE t.state IN ('pending','retry')
@@ -216,23 +334,54 @@ export class LyricsSystem {
     db.prepare("UPDATE lyrics_lookup_tasks SET state='running', updated_at=? WHERE id=?")
       .run(new Date().toISOString(), task.id);
     try {
-      const candidates = await this.resolveCandidates(task);
+      const { candidates, providerErrors, providers } = await this.resolveCandidates(task);
+      const unavailable = providers.filter(provider => provider.status !== 'configured');
+      if (providerErrors.length) {
+        const attempts = Number(task.attempts || 0) + 1;
+        const delay = Math.min(60 * 60 * 1000, 60_000 * (2 ** Math.min(attempts, 6)));
+        db.prepare(`
+          UPDATE lyrics_lookup_tasks
+          SET state='retry', attempts=?, next_run_at=?, result_status='temporary-error',
+              candidate_json=?, detail=?, updated_at=?
+          WHERE id=?
+        `).run(attempts, new Date(Date.now() + delay).toISOString(),
+          JSON.stringify(candidates.map(candidate => this.serializeCandidate(candidate)).slice(0, 10)),
+          providerErrors.map(error => `${error.provider}: ${error.message}`).join('\n').slice(0, 2000),
+          new Date().toISOString(), task.id);
+        return;
+      }
       if (!candidates.length) {
-        db.prepare("UPDATE lyrics_lookup_tasks SET state='done', result_status='not-found', attempts=attempts+1, detail=?, updated_at=? WHERE id=?")
-          .run('Aucune correspondance fiable.', new Date().toISOString(), task.id);
-        this.recordAttempt(task.song_id, 'not-found', 'all', 'Aucune correspondance fiable.');
+        const resultStatus = unavailable.length ? 'source-unconfigured' : 'not-found';
+        const detail = unavailable.length
+          ? `Recherche incomplète; source(s) non configurée(s): ${unavailable.map(source => source.name).join(', ')}.`
+          : 'Toutes les sources configurées ont répondu sans correspondance.';
+        db.prepare("UPDATE lyrics_lookup_tasks SET state='done', result_status=?, attempts=attempts+1, detail=?, updated_at=? WHERE id=?")
+          .run(resultStatus, detail, new Date().toISOString(), task.id);
+        this.recordAttempt(task.song_id, resultStatus, 'all', detail);
         return;
       }
-      const highest = Math.max(...candidates.map(candidate => candidate.score));
-      const winners = candidates.filter(candidate => candidate.score === highest);
-      if (winners.length !== 1) {
-        db.prepare("UPDATE lyrics_lookup_tasks SET state='done', result_status='ambiguous', candidate_json=?, attempts=attempts+1, detail=?, updated_at=? WHERE id=?")
-          .run(JSON.stringify(winners.map(({ provider, title, url, score }) => ({ provider, title, url, score }))).slice(0, 50000),
-            'Plusieurs correspondances concurrentes.', new Date().toISOString(), task.id);
-        this.recordAttempt(task.song_id, 'ambiguous', 'all', 'Plusieurs correspondances concurrentes.');
+      const rankedCandidates = candidates
+        .map(candidate => this.serializeCandidate({ ...candidate, ...scoreLyricsMatch(task, candidate) }))
+        .filter(candidate => candidate.score >= 45)
+        .sort((left, right) => right.score - left.score)
+        .slice(0, 10);
+      const bestScore = rankedCandidates[0]?.score || 0;
+      const bestCandidates = rankedCandidates.filter(candidate => candidate.score === bestScore);
+      const canAutoImport = bestCandidates.length === 1 &&
+        bestCandidates[0].highConfidence &&
+        !unavailable.length;
+      if (!canAutoImport) {
+        const status = bestCandidates.length > 1 ? 'ambiguous' : 'awaiting-review';
+        const detail = unavailable.length
+          ? `Validation requise; source(s) non configurée(s): ${unavailable.map(source => source.name).join(', ')}.`
+          : 'Validation humaine requise pour éviter une association incertaine.';
+        db.prepare("UPDATE lyrics_lookup_tasks SET state='done', result_status=?, candidate_json=?, attempts=attempts+1, detail=?, updated_at=? WHERE id=?")
+          .run(status, JSON.stringify(rankedCandidates),
+            detail, new Date().toISOString(), task.id);
+        this.recordAttempt(task.song_id, status, 'all', detail);
         return;
       }
-      const winner = winners[0];
+      const winner = bestCandidates[0];
       const current = db.prepare('SELECT lyrics FROM songs WHERE id=?').get(task.song_id);
       if (current?.lyrics?.trim()) {
         db.prepare("UPDATE lyrics_lookup_tasks SET state='done', result_status='preserved', attempts=attempts+1, updated_at=? WHERE id=?")
@@ -244,7 +393,7 @@ export class LyricsSystem {
         lyrics_status='filled', updated_at=? WHERE id=? AND (lyrics IS NULL OR trim(lyrics)='')
       `).run(winner.lyrics, winner.url, new Date().toISOString(), task.song_id);
       db.prepare("UPDATE lyrics_lookup_tasks SET state='done', result_status='recovered', candidate_json=?, attempts=attempts+1, detail=?, updated_at=? WHERE id=?")
-        .run(JSON.stringify({ provider: winner.provider, title: winner.title, url: winner.url, score: winner.score }),
+        .run(JSON.stringify(winner),
           'Paroles enregistrées automatiquement.', new Date().toISOString(), task.id);
       this.recordAttempt(task.song_id, 'recovered', winner.provider, 'Paroles enregistrées automatiquement.', winner.url);
     } catch (error) {
@@ -254,5 +403,19 @@ export class LyricsSystem {
         .run(attempts, new Date(Date.now() + delay).toISOString(), error.message.slice(0, 2000), new Date().toISOString(), task.id);
       this.recordAttempt(task.song_id, 'temporary-error', 'all', error.message);
     }
+  }
+
+  serializeCandidate(candidate) {
+    return {
+      provider: candidate.provider || '',
+      title: candidate.title || '',
+      author: candidate.author || '',
+      secliReference: candidate.secliReference || candidate.secli || candidate.reference || '',
+      url: candidate.url || '',
+      lyrics: String(candidate.lyrics || '').slice(0, 100000),
+      score: candidate.score || 0,
+      reason: candidate.reason || '',
+      highConfidence: Boolean(candidate.highConfidence)
+    };
   }
 }

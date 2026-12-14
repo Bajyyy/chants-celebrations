@@ -1,5 +1,15 @@
 # Changelog
 
+## 13/12/2026 — Fiabilisation de la récupération des paroles
+
+- Améliore le rapprochement avec accents, ponctuation, variantes de titres, auteurs et références SECLI, y compris les références extraites des fiches de source.
+- Distingue les absences confirmées, erreurs temporaires, sources non configurées, propositions à valider et résultats retrouvés.
+- Ajoute les actions d’administration de validation/refus, le suivi des fournisseurs et la relance confirmée des erreurs et anciens résultats; une parole existante ne peut pas être écrasée.
+- La migration 11 ajoute le champ SECLI; la migration 12 rend les anciens résultats « introuvable »/« ambigu » relançables sans effectuer de recherches.
+- Le worker est opt-in (`LYRICS_AUTOMATION=1`) et exige que chaque source soit configurée, évitant toute collecte massive implicite.
+- BibleSlide reste une intégration incomplète faute d’URL/catalogue/API exact; aucun texte ni lot de recherche n’a été récupéré pendant cette intervention.
+- Tests : `npm test` (34/34), contrôles de syntaxe, configuration Compose et build Docker réussis; aucune base de production ni volume Docker modifié.
+
 ## 13/12/2026 — Structure des paroles dans l’export DOCX
 
 - Conserve les sauts de ligne à l’intérieur des couplets et crée des paragraphes Word distincts pour les blocs séparés sur le site.
