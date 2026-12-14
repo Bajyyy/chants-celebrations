@@ -3,11 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#073d68">
-  <title>Chants &amp; Célébrations</title>
+  <meta name="theme-color" content="#003a5d">
+  <title>Chants &amp; Célébrations — Scouts et Guides de France</title>
+  <link rel="icon" type="image/png" href="/assets/sgdf/symbole-sgdf.png">
   <link rel="stylesheet" href="/styles.css">
 </head>
-<body>
+<body class="site-locked">
   <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <symbol id="icon-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
     <symbol id="icon-prepare" viewBox="0 0 24 24"><path d="M7 3v3m10-3v3M4 8h16M5 5h14a1 1 0 0 1 1 1v14H4V6a1 1 0 0 1 1-1Z"/><path d="m9 14 2 2 4-4"/></symbol>
@@ -15,7 +16,9 @@
     <symbol id="icon-saved" viewBox="0 0 24 24"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1Z"/><path d="M9 8h6"/></symbol>
     <symbol id="icon-guide" viewBox="0 0 24 24"><path d="M3 5.5A2.5 2.5 0 0 1 5.5 3H12v18H5.5A2.5 2.5 0 0 0 3 23zM21 5.5A2.5 2.5 0 0 0 18.5 3H12v18h6.5a2.5 2.5 0 0 1 2.5 2z"/></symbol>
     <symbol id="icon-pedagogy" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4z"/></symbol>
+    <symbol id="icon-geste" viewBox="0 0 24 24"><path d="M12 3c2.5 3 4 5.2 4 7.8a4 4 0 1 1-8 0c0-1.4.6-2.7 1.4-4"/><path d="M6 19h12M9 22h6"/></symbol>
     <symbol id="icon-admin" viewBox="0 0 24 24"><path d="M12 3 20 6v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="icon-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
     <symbol id="icon-audio" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4z"/></symbol>
     <symbol id="icon-pdf" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5M8 15h8M8 18h6"/></symbol>
     <symbol id="icon-lyrics" viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/></symbol>
@@ -33,14 +36,18 @@
       <svg class="icon" aria-hidden="true"><use href="#icon-menu"></use></svg>
     </button>
     <a class="brand" href="#prepare">
-      <span class="brand-mark" aria-hidden="true">✦</span>
+      <img class="brand-logo" src="/assets/sgdf/logo-sgdf-horizontal.png" alt="Scouts et Guides de France">
+      <span class="brand-separator" aria-hidden="true"></span>
       <span class="brand-copy"><strong>Chants &amp; Célébrations</strong><small>Préparer ensemble</small></span>
     </a>
-    <span class="topbar-note">Un outil pour notre groupe SGDF</span>
+    <div class="topbar-meta">
+      <img class="topbar-picto" src="/assets/sgdf/picto-chant.png" alt="" aria-hidden="true">
+      <span class="topbar-note">Outil liturgique du groupe</span>
+    </div>
   </header>
   <div class="nav-scrim" id="nav-scrim"></div>
   <nav class="nav" id="nav" aria-label="Navigation principale">
-    <div class="nav-heading"><span>Navigation</span>
+    <div class="nav-heading"><span>Menu</span>
       <button id="sidebar-collapse" class="icon-button" type="button" aria-label="Rétracter la navigation" title="Rétracter la navigation">
         <svg class="icon" aria-hidden="true"><use href="#icon-menu"></use></svg>
       </button>
@@ -50,8 +57,14 @@
     <a href="#saved" title="Préparations enregistrées"><svg class="icon" aria-hidden="true"><use href="#icon-saved"></use></svg><span>Préparations enregistrées</span></a>
     <a href="#guide" title="Guide liturgique"><svg class="icon" aria-hidden="true"><use href="#icon-guide"></use></svg><span>Guide liturgique</span></a>
     <a href="#pedagogy" title="Comment préparer une messe"><svg class="icon" aria-hidden="true"><use href="#icon-pedagogy"></use></svg><span>Comment préparer une messe</span></a>
-    <div class="nav-divider"><span>Administration</span></div>
+    <a href="#geste" title="Geste"><svg class="icon" aria-hidden="true"><use href="#icon-geste"></use></svg><span>Geste</span></a>
+    <div class="nav-divider"><span>Gestion</span></div>
     <a href="#admin" id="admin-nav" title="Administration"><svg class="icon" aria-hidden="true"><use href="#icon-admin"></use></svg><span>Administration</span></a>
+    <div class="nav-footer">
+      <button type="button" id="site-logout" class="nav-lock-btn" title="Verrouiller l’accès au site">
+        <svg class="icon" aria-hidden="true"><use href="#icon-lock"></use></svg><span>Verrouiller le site</span>
+      </button>
+    </div>
   </nav>
   <main id="app" tabindex="-1"></main>
   <dialog id="app-dialog" class="app-dialog">

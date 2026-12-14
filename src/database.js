@@ -164,6 +164,7 @@ export async function createDatabase() {
   applyMigration10();
   applyMigration11();
   applyMigration12();
+  applyMigration13();
   save();
 }
 
@@ -480,10 +481,83 @@ function applyMigration12() {
   rawDb.run("INSERT INTO migrations (version, applied_at) VALUES (12, CURRENT_TIMESTAMP)");
 }
 
+function applyMigration13() {
+  const migration = rawDb.exec('SELECT version FROM migrations WHERE version = 13')[0]?.values[0]?.[0];
+  if (migration) return;
+
+  rawDb.run(`
+    CREATE TABLE IF NOT EXISTS site_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+  `);
+
+  const songColumns = rawDb.exec('PRAGMA table_info(songs)')[0]?.values.map(row => row[1]) || [];
+  if (!songColumns.includes('usage_count')) {
+    rawDb.run('ALTER TABLE songs ADD COLUMN usage_count INTEGER NOT NULL DEFAULT 0');
+  }
+
+  rawDb.run(`
+    INSERT OR IGNORE INTO categories (id, name, kind, sort_order, active)
+    VALUES ('kyrie', 'Kyrie / Prière pénitentielle', 'principal', 20, 1)
+  `);
+  rawDb.run(`
+    UPDATE categories
+    SET name = 'Kyrie / Prière pénitentielle',
+        kind = 'principal',
+        sort_order = 20,
+        active = 1,
+        updated_at = CURRENT_TIMESTAMP
+    WHERE id = 'kyrie'
+  `);
+  rawDb.run(`
+    UPDATE songs SET category_id = 'kyrie'
+    WHERE category_id = 'priere-penitentielle'
+  `);
+  rawDb.run(`
+    UPDATE liturgical_rules SET category_id = 'kyrie'
+    WHERE category_id = 'priere-penitentielle'
+  `);
+
+  const preparations = rawDb.exec('SELECT id, selection_json FROM preparations')[0]?.values || [];
+  const updatePreparation = rawDb.prepare('UPDATE preparations SET selection_json = ? WHERE id = ?');
+  for (const [id, selectionJson] of preparations) {
+    const selection = JSON.parse(selectionJson || '[]');
+    if (!Array.isArray(selection)) continue;
+    let changed = false;
+    const seen = new Set();
+    const rewritten = [];
+    for (const item of selection) {
+      if (!item) continue;
+      if (item.category_id === 'priere-penitentielle') {
+        item.category_id = 'kyrie';
+        changed = true;
+      }
+      const key = `${item.category_id}:${item.song_id}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        rewritten.push(item);
+      } else {
+        changed = true;
+      }
+    }
+    if (changed) {
+      updatePreparation.bind([JSON.stringify(rewritten), id]);
+      updatePreparation.step();
+      updatePreparation.reset();
+    }
+  }
+  updatePreparation.free();
+
+  rawDb.run("DELETE FROM categories WHERE id = 'priere-penitentielle'");
+  rawDb.run("INSERT INTO migrations (version, applied_at) VALUES (13, CURRENT_TIMESTAMP)");
+}
+
 function seedCategories() {
   const categories = [
     ['chant-entree', 'Chant d’entrée', 'principal', 10],
-    ['kyrie', 'Kyrie', 'principal', 20],
+    ['kyrie', 'Kyrie / Prière pénitentielle', 'principal', 20],
     ['gloria', 'Gloria', 'principal', 30],
     ['psaume', 'Psaume', 'principal', 40],
     ['alleluia', 'Alléluia', 'principal', 50],

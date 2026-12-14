@@ -20,10 +20,10 @@ const categoryMappings = new Map([
     { id: 'envoi', name: 'Envoi', kind: 'principal', sortOrder: 120 }
   ]],
   ['kyrie', [
-    { id: 'kyrie', name: 'Kyrie', kind: 'principal', sortOrder: 20 }
+    { id: 'kyrie', name: 'Kyrie / Prière pénitentielle', kind: 'principal', sortOrder: 20 }
   ]],
   ['priere penitentiel', [
-    { id: 'priere-penitentielle', name: 'Prière pénitentielle', kind: 'bonus', sortOrder: 180, folder: '03' }
+    { id: 'kyrie', name: 'Kyrie / Prière pénitentielle', kind: 'principal', sortOrder: 20, folder: '03' }
   ]],
   ['gloire a dieu', [
     { id: 'gloria', name: 'Gloria', kind: 'principal', sortOrder: 30 }

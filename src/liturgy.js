@@ -553,9 +553,98 @@ function ruleAppliesToContext(rule, context) {
 
 const STATUS_PRIORITY = { recommended: 1, discouraged: 2, incompatible: 3 };
 
-export function evaluateSelection(context, rules, { categoryId, songId = null } = {}) {
+const MARIAN_CELEBRATIONS = new Set([
+  'sainte-marie-mere-de-dieu',
+  'presentation-du-seigneur',
+  'visitation',
+  'assomption',
+  'nativite-vierge-marie',
+  'immaculee-conception'
+]);
+
+export function contextLiturgicalTags(context) {
+  if (!context) return [];
+  const tags = new Set();
+  if (context.season === 'advent') tags.add('advent');
+  if (context.season === 'christmas') tags.add('christmas');
+  if (context.season === 'lent') tags.add('lent');
+  if (context.season === 'easter') tags.add('easter');
+  if (context.season === 'ordinary') tags.add('ordinary');
+  if (context.season === 'triduum') tags.add('passion-pentecost');
+  const celebrationKey = context.calendarCelebrationKey || context.celebrationKey;
+  if (['rameaux', 'jeudi-saint', 'vendredi-saint', 'samedi-saint', 'pentecote'].includes(celebrationKey)) {
+    tags.add('passion-pentecost');
+  }
+  if (MARIAN_CELEBRATIONS.has(celebrationKey)) {
+    tags.add('marian');
+  }
+  return [...tags];
+}
+
+function normalizeLyricsForScan(value) {
+  return String(value || '')
+    .replace(/œ/gi, 'oe')
+    .replace(/æ/gi, 'ae')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+export function analyzeLyricsForContext(context, lyrics) {
+  if (!context || !lyrics || !String(lyrics).trim()) return [];
+  const normalized = normalizeLyricsForScan(lyrics);
+  const calendarCelebrationKey = context.calendarCelebrationKey || context.celebrationKey;
+  const gloriaOmitted = Boolean(
+    context.omittedCategories?.includes('gloria') ||
+    calendarCelebrationKey === 'rameaux' ||
+    calendarCelebrationKey === 'vendredi-saint' ||
+    (['advent', 'lent'].includes(context.season) && !context.hasOwnCelebration && !context.boundaryUncertain)
+  );
+  const alleluiaOmitted = Boolean(
+    context.omittedCategories?.includes('alleluia') ||
+    context.season === 'lent' ||
+    ['mercredi-des-cendres', 'rameaux', 'vendredi-saint'].includes(calendarCelebrationKey)
+  );
+
+  const matched = [];
+  if (gloriaOmitted) {
+    if (/(^|[^a-z0-9])gloire\s+a\s+dieu([^a-z0-9]|$)/.test(normalized)) {
+      matched.push('Gloire à Dieu');
+    }
+    if (/(^|[^a-z0-9])gloria([^a-z0-9]|$)/.test(normalized)) {
+      matched.push('Gloria');
+    }
+  }
+  if (alleluiaOmitted) {
+    if (/(^|[^a-z0-9])alleluia([^a-z0-9]|$)/.test(normalized)) {
+      matched.push('Alléluia');
+    }
+  }
+  return matched;
+}
+
+export function evaluateSelection(context, rules, { categoryId, songId = null, songLyrics = null } = {}) {
   const builtInRules = builtInRulesForContext(context, categoryId);
-  const applicableRules = [...builtInRules, ...rules.filter(rule => {
+  const matchedExpressions = songId && songLyrics ? analyzeLyricsForContext(context, songLyrics) : [];
+  const lyricsWarning = matchedExpressions.length
+    ? `Déconseillé car contient « ${matchedExpressions.join(' », « ')} »`
+    : '';
+  const lyricsRules = lyricsWarning ? [{
+    id: `lyrics-expression-${songId}`,
+    title: 'Expression inadaptée au temps liturgique',
+    nature: 'official',
+    rule_kind: 'liturgical',
+    status: 'discouraged',
+    reason: lyricsWarning,
+    matchedExpressions,
+    scope: `season:${context.season}`,
+    category_id: categoryId,
+    song_id: songId,
+    published: 1,
+    pastoral_validated: 1,
+    built_in: true
+  }] : [];
+  const applicableRules = [...builtInRules, ...lyricsRules, ...rules.filter(rule => {
     if (!ruleAppliesToContext(rule, context)) return false;
     if ((rule.nature === 'local' || rule.rule_kind === 'recommendation') && !rule.pastoral_validated) return false;
     const hasTarget = Boolean(rule.category_id || rule.song_id);
@@ -569,6 +658,8 @@ export function evaluateSelection(context, rules, { categoryId, songId = null } 
     status: decision?.status || 'recommended',
     rules: applicableRules,
     reason: decision?.reason || '',
+    lyricsWarning,
+    matchedExpressions,
     source: decision?.nature || null,
     incompatible: decision?.status === 'incompatible'
   };

@@ -83,14 +83,100 @@ export function scoreLyricsMatch(song, candidate) {
 function stripHtml(value) {
   return String(value || '')
     .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(?:div|p|li|blockquote|h[1-6])>/gi, '\n')
     .replace(/<[^>]+>/g, '')
     .replace(/&nbsp;/gi, ' ')
     .replace(/&amp;/gi, '&')
     .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
+    .replace(/&#0*39;|&#x0*27;|&apos;|&rsquo;|&lsquo;/gi, "'")
+    .replace(/&laquo;/gi, '«')
+    .replace(/&raquo;/gi, '»')
+    .replace(/&ndash;/gi, '–')
+    .replace(/&mdash;/gi, '—')
+    .replace(/&#(\d+);/g, (_m, code) => String.fromCharCode(Number(code)))
     .replace(/\u00a0/g, ' ')
     .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+function extractDivByAttr(html, attrRegex) {
+  const startMatch = html.match(attrRegex);
+  if (!startMatch) return '';
+  const startIndex = startMatch.index + startMatch[0].length;
+  let depth = 1;
+  const tagRegex = /<\/?div\b[^>]*>/gi;
+  tagRegex.lastIndex = startIndex;
+  let match;
+  while ((match = tagRegex.exec(html)) !== null) {
+    if (match[0].startsWith('</')) depth -= 1;
+    else depth += 1;
+    if (depth === 0) return html.slice(startIndex, match.index);
+  }
+  return '';
+}
+
+function parseChantsDeMesseDetail(html, fallbackItem = {}) {
+  const heading = html.match(/<h1[^>]*>(.*?)<\/h1>/s);
+  const authorsMatch = html.match(/<p[^>]*class="[^"]*chant-authors[^"]*"[^>]*>(.*?)<\/p>/s);
+  const lyricsBlock = extractDivByAttr(html, /<div[^>]*data-lyrics[^>]*>/i)
+    || extractDivByAttr(html, /<div[^>]*class="[^"]*chant-content[^"]*"[^>]*>/i);
+  const paragraphs = lyricsBlock
+    ? lyricsBlock
+      .split(/<\/div>\s*<div[^>]*>/i)
+      .map(block => stripHtml(block))
+      .filter(Boolean)
+    : [...html.matchAll(/<p>(.*?)<\/p>/gs)].map(match => stripHtml(match[1])).filter(Boolean);
+  const title = heading ? stripHtml(heading[1]) : (fallbackItem.title || '');
+  const author = authorsMatch ? stripHtml(authorsMatch[1]) : (fallbackItem.author || '');
+  const secliReference = fallbackItem.secliReference || extractSecliReference(html);
+  const youtubeMatch = html.match(/https?:\/\/(?:www\.)?(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube-nocookie\.com\/embed\/)[A-Za-z0-9_-]{11}/i);
+  return {
+    title,
+    author,
+    secliReference,
+    lyrics: paragraphs.join('\n\n'),
+    youtubeUrl: youtubeMatch ? youtubeMatch[0] : ''
+  };
+}
+
+function parseChantsDeMesseList(html) {
+  const items = [];
+  const seen = new Set();
+  for (const match of html.matchAll(/<a href="(\/chants\/[^"?#]+)"[^>]*class="[^"]*chant-row[^"]*"[^>]*>([\s\S]*?)<\/a>/g)) {
+    const slug = match[1];
+    if (seen.has(slug)) continue;
+    seen.add(slug);
+    const body = match[2];
+    const spans = [...body.matchAll(/<span[^>]*class="([^"]*)"[^>]*>([\s\S]*?)<\/span>/g)];
+    const titleSpan = spans.find(([, cls]) => cls.includes('font-serif'))?.[2] || body;
+    const authorSpan = spans.find(([, cls]) => cls.includes('text-muted'))?.[2] || '';
+    const excerptSpan = body.match(/<span[^>]*class="[^"]*chant-excerpt[^"]*"[^>]*>([\s\S]*?)<\/span>\s*<\/span>/s)?.[1] || '';
+    items.push({
+      slug,
+      title: stripHtml(titleSpan),
+      author: stripHtml(authorSpan),
+      secliReference: extractSecliReference(excerptSpan),
+      excerpt: stripHtml(excerptSpan),
+      url: `https://chantsdemesse.fr${slug}`,
+      provider: 'Chants de Messe'
+    });
+  }
+  for (const match of html.matchAll(/<a href="(\/chants\/[^"]+)">([^<]+)<\/a>\s*—\s*([^—]+)?\s*—\s*«([^»]+)»/g)) {
+    const slug = match[1];
+    if (seen.has(slug)) continue;
+    seen.add(slug);
+    items.push({
+      slug,
+      title: stripHtml(match[2]),
+      author: stripHtml(match[3] || ''),
+      secliReference: extractSecliReference(match[4]),
+      excerpt: stripHtml(match[4]),
+      url: `https://chantsdemesse.fr${slug}`,
+      provider: 'Chants de Messe'
+    });
+  }
+  return items;
 }
 
 function extractSecliReference(value) {
@@ -155,33 +241,54 @@ export class LyricsSystem {
     return this.scrolleurIndex;
   }
 
-  async loadChantsDeMesse() {
+  async loadChantsDeMesse(query = '') {
+    if (query) {
+      const html = await fetchText(`https://chantsdemesse.fr/chants?q=${encodeURIComponent(query)}`, 12000);
+      return parseChantsDeMesseList(html);
+    }
     if (this.dmIndex) return this.dmIndex;
     const index = [];
     for (let page = 1; page <= 95; page++) {
       const html = await fetchText(`https://chantsdemesse.fr/chants?page=${page}`, 15000);
-      const matches = [...html.matchAll(/<a href="(\/chants\/[^"]+)">([^<]+)<\/a>\s*—\s*([^—]+)?\s*—\s*«([^»]+)»/g)];
-      for (const match of matches) {
-        index.push({
-          slug: match[1],
-          title: stripHtml(match[2]),
-          author: stripHtml(match[3] || ''),
-          secliReference: extractSecliReference(match[4]),
-          excerpt: stripHtml(match[4]),
-          url: `https://chantsdemesse.fr${match[1]}`,
-          provider: 'Chants de Messe'
-        });
-      }
+      const pageItems = parseChantsDeMesseList(html);
+      if (!pageItems.length) break;
+      index.push(...pageItems);
       if (page % 10 === 0) await new Promise(resolve => setTimeout(resolve, 300));
     }
     this.dmIndex = index;
     return index;
   }
 
+  async searchYouTube(title, author = '') {
+    const query = [title, author, 'chant'].filter(Boolean).join(' ');
+    const html = await fetchText(`https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`, 10000);
+    const videos = [];
+    const seen = new Set();
+    for (const match of html.matchAll(/"videoRenderer":\{"videoId":"([A-Za-z0-9_-]{11})".*?"title":\{"runs":\[\{"text":"([^"]+)"/g)) {
+      const id = match[1];
+      if (seen.has(id)) continue;
+      seen.add(id);
+      videos.push({
+        videoId: id,
+        title: match[2].replace(/\\u0026/g, '&').replace(/\\"/g, '"'),
+        url: `https://www.youtube.com/watch?v=${id}`
+      });
+      if (videos.length >= 5) break;
+    }
+    return videos;
+  }
+
   async searchReference(title, author = '', secliReference = '') {
     const song = { title, author, secli_reference: secliReference };
     const matches = [];
     const providerErrors = [];
+    let youtubeVideos = [];
+    try {
+      youtubeVideos = await this.searchYouTube(title, author);
+    } catch (error) {
+      providerErrors.push({ provider: 'YouTube', message: error.message });
+    }
+    const bestYoutube = youtubeVideos[0]?.url || '';
     try {
       const scrolleur = await this.loadScrolleur();
       for (const item of scrolleur) {
@@ -192,6 +299,7 @@ export class LyricsSystem {
           author: item.author || '',
           secliReference: item.secliReference || '',
           lyrics: item.lyrics,
+          youtubeUrl: bestYoutube,
           source: item.provider,
           sourceUrl: item.url,
           confidence: match.score,
@@ -203,24 +311,21 @@ export class LyricsSystem {
       providerErrors.push({ provider: 'Scrolleur Chanteur', message: error.message });
     }
     try {
-      const dm = await this.loadChantsDeMesse();
+      const dm = await this.loadChantsDeMesse(title);
       const candidates = dm.map(item => ({ item, match: scoreLyricsMatch(song, item) }))
         .filter(({ match }) => match.score >= 45)
         .sort((left, right) => right.match.score - left.match.score)
         .slice(0, 5);
-      for (const { item, match } of candidates) {
+      for (const { item } of candidates) {
         const html = await fetchText(item.url, 12000);
-        const heading = html.match(/<h1[^>]*>(.*?)<\/h1>/s);
-        const paragraphs = [...html.matchAll(/<h1[^>]*>.*?<\/h1>(.*?)(?:<h2|<section)/gs)]
-          .map(match => stripHtml(match[1])).filter(Boolean);
-        const secliReference = item.secliReference || extractSecliReference(html);
-        const candidateTitle = heading ? stripHtml(heading[1]) : item.title;
-        const match = scoreLyricsMatch(song, { ...item, title: candidateTitle, secliReference });
+        const detail = parseChantsDeMesseDetail(html, item);
+        const match = scoreLyricsMatch(song, { ...item, ...detail });
         matches.push({
-          title: candidateTitle,
-          author: item.author || '',
-          secliReference,
-          lyrics: paragraphs.join('\n\n') || '',
+          title: detail.title || item.title,
+          author: detail.author || item.author || '',
+          secliReference: detail.secliReference,
+          lyrics: detail.lyrics || '',
+          youtubeUrl: detail.youtubeUrl || bestYoutube,
           source: 'Chants de Messe',
           sourceUrl: item.url,
           confidence: match.score,
@@ -238,6 +343,7 @@ export class LyricsSystem {
     }
     return {
       matches: [...unique.values()].sort((a, b) => b.confidence - a.confidence),
+      youtubeVideos,
       providerErrors,
       providers: this.providerStatus()
     };
@@ -285,12 +391,9 @@ export class LyricsSystem {
           providerErrors.push({ provider: 'Chants de Messe', message: error.message, url: item.url });
           continue;
         }
-        const heading = html.match(/<h1[^>]*>(.*?)<\/h1>/s);
-        const paragraphs = [...html.matchAll(/<p>(.*?)<\/p>/gs)].map(match => stripHtml(match[1])).filter(Boolean);
-        const title = heading ? stripHtml(heading[1]) : item.title;
-        const lyrics = paragraphs.join('\n\n');
-        const enrichedItem = { ...item, title, secliReference: item.secliReference || extractSecliReference(html) };
-        if (lyrics) candidates.push({ ...enrichedItem, lyrics, ...scoreLyricsMatch(song, enrichedItem) });
+        const detail = parseChantsDeMesseDetail(html, item);
+        const enrichedItem = { ...item, title: detail.title || item.title, author: detail.author || item.author, secliReference: detail.secliReference };
+        if (detail.lyrics) candidates.push({ ...enrichedItem, lyrics: detail.lyrics, ...scoreLyricsMatch(song, enrichedItem) });
       }
     } catch (error) {
       this.recordAttempt(song.id, 'temporary-error', 'Chants de Messe', error.message);
