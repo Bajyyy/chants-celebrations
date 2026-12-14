@@ -43,8 +43,9 @@ export class SqliteSessionStore extends session.Store {
     }
   }
 
-  touch(sessionId, sessionData, callback = () => {}) {
-    this.set(sessionId, sessionData, callback);
+  // Sessions have a fixed lifetime. Reading a session never extends its expiry.
+  touch(_sessionId, _sessionData, callback = () => {}) {
+    callback(null);
   }
 
   pruneExpired() {

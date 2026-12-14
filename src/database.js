@@ -10,6 +10,7 @@ const dataDir = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path
 const dbFile = path.join(dataDir, 'application.sqlite');
 
 let rawDb;
+let sqlite;
 
 function save() {
   fs.mkdirSync(dataDir, { recursive: true });
@@ -24,36 +25,42 @@ function save() {
 }
 
 function prepare(sql) {
-  const statement = rawDb.prepare(sql);
+  function execute(params, read) {
+    const statement = rawDb.prepare(sql);
+    try {
+      statement.bind(params);
+      return read(statement);
+    } finally {
+      statement.free();
+    }
+  }
+
   return {
     run(...params) {
-      statement.bind(params);
-      statement.step();
-      statement.reset();
+      execute(params, statement => statement.step());
       const result = { changes: rawDb.getRowsModified(), lastInsertRowid: null };
-      save();
+      if (result.changes > 0) {
+        try {
+          save();
+        } catch (error) {
+          const persisted = fs.readFileSync(dbFile);
+          rawDb.close();
+          rawDb = new sqlite.Database(persisted);
+          rawDb.run('PRAGMA foreign_keys = ON');
+          throw error;
+        }
+      }
       return result;
     },
     get(...params) {
-      statement.bind(params);
-      if (!statement.step()) {
-        statement.reset();
-        return undefined;
-      }
-      const row = Object.fromEntries(statement.getColumnNames().map((name, index) => [name, statement.get()[index]]));
-      statement.reset();
-      return row;
+      return execute(params, statement => statement.step() ? statement.getAsObject() : undefined);
     },
     all(...params) {
-      statement.bind(params);
-      const names = statement.getColumnNames();
-      const rows = [];
-      while (statement.step()) {
-        const values = statement.get();
-        rows.push(Object.fromEntries(names.map((name, index) => [name, values[index]])));
-      }
-      statement.reset();
-      return rows;
+      return execute(params, statement => {
+        const rows = [];
+        while (statement.step()) rows.push(statement.getAsObject());
+        return rows;
+      });
     }
   };
 }
@@ -66,13 +73,18 @@ export const db = {
   }
 };
 
-export async function createDatabase() {
+export async function createDatabase({ beforeMigration } = {}) {
   fs.mkdirSync(dataDir, { recursive: true });
-  const SQL = await initSqlJs();
+  sqlite = await initSqlJs();
   if (fs.existsSync(dbFile)) {
-    rawDb = new SQL.Database(fs.readFileSync(dbFile));
+    rawDb = new sqlite.Database(fs.readFileSync(dbFile));
+    const hasMigrations = rawDb.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='migrations'").length > 0;
+    const appliedCount = hasMigrations
+      ? rawDb.exec('SELECT COUNT(*) FROM migrations WHERE version BETWEEN 1 AND 14')[0].values[0][0]
+      : 0;
+    if (appliedCount < 14) await beforeMigration?.();
   } else {
-    rawDb = new SQL.Database();
+    rawDb = new sqlite.Database();
   }
 
   rawDb.run(`
@@ -165,6 +177,7 @@ export async function createDatabase() {
   applyMigration11();
   applyMigration12();
   applyMigration13();
+  applyMigration14();
   save();
 }
 
@@ -523,19 +536,27 @@ function applyMigration13() {
   const preparations = rawDb.exec('SELECT id, selection_json FROM preparations')[0]?.values || [];
   const updatePreparation = rawDb.prepare('UPDATE preparations SET selection_json = ? WHERE id = ?');
   for (const [id, selectionJson] of preparations) {
-    const selection = JSON.parse(selectionJson || '[]');
-    if (!Array.isArray(selection)) continue;
+    let selection;
+    try {
+      selection = JSON.parse(selectionJson || '[]');
+    } catch (error) {
+      throw new Error(`Préparation ${id} illisible : migration 13 interrompue.`, { cause: error });
+    }
+    if (!Array.isArray(selection) || !selection.some(item => item?.category_id === 'priere-penitentielle')) continue;
     let changed = false;
     const seen = new Set();
     const rewritten = [];
     for (const item of selection) {
-      if (!item) continue;
+      if (!item || typeof item !== 'object') {
+        rewritten.push(item);
+        continue;
+      }
       if (item.category_id === 'priere-penitentielle') {
         item.category_id = 'kyrie';
         changed = true;
       }
       const key = `${item.category_id}:${item.song_id}`;
-      if (!seen.has(key)) {
+      if (item.category_id !== 'kyrie' || !seen.has(key)) {
         seen.add(key);
         rewritten.push(item);
       } else {
@@ -552,6 +573,15 @@ function applyMigration13() {
 
   rawDb.run("DELETE FROM categories WHERE id = 'priere-penitentielle'");
   rawDb.run("INSERT INTO migrations (version, applied_at) VALUES (13, CURRENT_TIMESTAMP)");
+}
+
+function applyMigration14() {
+  if (rawDb.exec('SELECT version FROM migrations WHERE version = 14').length) return;
+  const columns = rawDb.exec('PRAGMA table_info(liturgical_rules)')[0].values.map(row => row[1]);
+  if (!columns.includes('celebration_id')) {
+    rawDb.run('ALTER TABLE liturgical_rules ADD COLUMN celebration_id TEXT REFERENCES celebrations(id)');
+  }
+  rawDb.run("INSERT INTO migrations (version, applied_at) VALUES (14, CURRENT_TIMESTAMP)");
 }
 
 function seedCategories() {

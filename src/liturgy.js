@@ -537,17 +537,17 @@ function ruleAppliesToDate(rule, context) {
 function ruleAppliesToContext(rule, context) {
   if (!rule.published || !ruleAppliesToDate(rule, context)) return false;
 
+  if (rule.celebration_id) return rule.celebration_id === context.celebration?.id;
+
   if (context.celebration?.source === 'admin') {
-    return rule.scope === 'all' || rule.celebration_id === context.celebration.id;
+    return rule.scope === 'all';
   }
 
   if (context.hasOwnCelebration) {
     return rule.scope === 'all' ||
-      rule.scope === `celebration:${context.celebrationKey}` ||
-      (context.celebration?.id && rule.celebration_id === context.celebration.id);
+      rule.scope === `celebration:${context.celebrationKey}`;
   }
 
-  if (rule.celebration_id) return false;
   return rule.scope === 'all' || rule.scope === `season:${context.season}`;
 }
 
@@ -608,7 +608,7 @@ export function analyzeLyricsForContext(context, lyrics) {
 
   const matched = [];
   if (gloriaOmitted) {
-    if (/(^|[^a-z0-9])gloire\s+a\s+dieu([^a-z0-9]|$)/.test(normalized)) {
+    if (/(^|[^a-z0-9])gloire[\s\p{P}]+a[\s\p{P}]+dieu([^a-z0-9]|$)/u.test(normalized)) {
       matched.push('Gloire à Dieu');
     }
     if (/(^|[^a-z0-9])gloria([^a-z0-9]|$)/.test(normalized)) {
@@ -633,7 +633,7 @@ export function evaluateSelection(context, rules, { categoryId, songId = null, s
     id: `lyrics-expression-${songId}`,
     title: 'Expression inadaptée au temps liturgique',
     nature: 'official',
-    rule_kind: 'liturgical',
+    rule_kind: 'recommendation',
     status: 'discouraged',
     reason: lyricsWarning,
     matchedExpressions,
@@ -647,10 +647,8 @@ export function evaluateSelection(context, rules, { categoryId, songId = null, s
   const applicableRules = [...builtInRules, ...lyricsRules, ...rules.filter(rule => {
     if (!ruleAppliesToContext(rule, context)) return false;
     if ((rule.nature === 'local' || rule.rule_kind === 'recommendation') && !rule.pastoral_validated) return false;
-    const hasTarget = Boolean(rule.category_id || rule.song_id);
-    if (!hasTarget) return true;
-    return (rule.category_id && rule.category_id === categoryId) ||
-      (songId && rule.song_id && rule.song_id === songId);
+    return (!rule.category_id || rule.category_id === categoryId) &&
+      (!rule.song_id || rule.song_id === songId);
   })];
   applicableRules.sort((a, b) => (STATUS_PRIORITY[b.status] || 0) - (STATUS_PRIORITY[a.status] || 0));
   const decision = applicableRules[0] || null;

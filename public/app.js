@@ -8,6 +8,7 @@ const navScrim = document.querySelector('#nav-scrim');
 let timezone = 'Europe/Paris';
 let adminSection = 'library';
 let libraryFilters = { q: '', category: '' };
+let sessionRequests = new AbortController();
 const liturgicalTagOptions = [
   { id: 'advent', label: 'Avent', color: 'advent' },
   { id: 'lent', label: 'Carême', color: 'lent' },
@@ -41,8 +42,11 @@ let state = {
 };
 
 async function api(url, options = {}) {
-  const response = await fetch(url, options);
+  const signal = sessionRequests.signal;
+  const response = await fetch(url, { signal, ...options });
   const data = await response.json().catch(() => ({ error: 'Réponse invalide du serveur.' }));
+  signal.throwIfAborted();
+  if (data.code === 'SITE_AUTH_REQUIRED' && siteAuthenticated) showSiteLogin();
   if (!response.ok) throw { status: response.status, data };
   return data;
 }
@@ -151,7 +155,78 @@ function formatFrenchDateTime(value) {
   }).format(date);
 }
 
+let siteAuthenticated = false;
+
+function showSiteLogin() {
+  siteAuthenticated = false;
+  sessionRequests.abort();
+  sessionRequests = new AbortController();
+  state.selection = [];
+  state.categoryEvaluation = [];
+  state.songs = [];
+  state.preparationId = null;
+  state.celebrationId = null;
+  state.selectionTitle = '';
+  state.titleIsCustom = false;
+  libraryFilters = { q: '', category: '' };
+  document.body.classList.add('site-locked');
+  nav.classList.remove('open');
+  navScrim.classList.remove('show');
+  document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
+  app.innerHTML = `
+    <section class="site-login card" aria-labelledby="site-login-title">
+      <div class="site-login-cover">
+        <img src="/assets/sgdf/logo-sgdf-blanc-horizontal.png" alt="Scouts et Guides de France">
+        <h1 id="site-login-title">Chants &amp;<br>Célébrations</h1>
+      </div>
+      <form id="site-login-form" class="login-panel">
+        <h2>Accès au site</h2>
+        <label for="site-password">Mot de passe du site</label>
+        <div class="password-field">
+          <input type="password" id="site-password" autocomplete="current-password" aria-describedby="site-login-error" required>
+          <button type="button" class="icon-button" data-password-toggle="site-password" aria-label="Afficher le mot de passe" aria-pressed="false">${icon('eye')}</button>
+        </div>
+        <p id="site-login-error" role="alert"></p>
+        <button type="submit">${icon('lock')} Se connecter</button>
+      </form>
+    </section>`;
+  const form = document.querySelector('#site-login-form');
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const button = form.querySelector('[type=submit]');
+    button.disabled = true;
+    try {
+      await api('/api/site/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: form.querySelector('input').value })
+      });
+      try {
+  await init();
+} catch (error) {
+  showSiteLogin();
+  document.querySelector('#site-login-error').textContent = error.data?.error || 'Le serveur est momentanément indisponible.';
+}
+    } catch (error) {
+      form.querySelector('[role=alert]').textContent = error.data?.error || 'Connexion indisponible.';
+    } finally {
+      button.disabled = false;
+    }
+  });
+  form.querySelector('input').focus();
+}
+
+document.querySelector('#site-logout').addEventListener('click', async () => {
+  try {
+    await api('/api/site/logout', { method: 'POST' });
+    showSiteLogin();
+  } catch (error) {
+    toast(error.data?.error || 'Déconnexion impossible.');
+  }
+});
+
 async function init() {
+  const session = await api('/api/site/session');
+  if (!session.authenticated) return showSiteLogin();
   const config = await api('/api/config');
   timezone = config.timezone || timezone;
   state.date = dateInTimezone();
@@ -159,8 +234,9 @@ async function init() {
   const savedSidebarState = localStorage.getItem('sidebar-collapsed');
   const collapseSidebarByDefault = window.matchMedia('(max-width: 1100px)').matches;
   setNavCollapsed(savedSidebarState === null ? collapseSidebarByDefault : savedSidebarState === 'true');
-  const hash = location.hash.slice(1);
-  await route(hash || 'prepare');
+  siteAuthenticated = true;
+  document.body.classList.remove('site-locked');
+  await route(location.hash.slice(1) || 'prepare');
 }
 
 function icon(name) {
@@ -185,10 +261,12 @@ function setActive(routeName) {
 }
 
 async function route(name) {
+  if (!siteAuthenticated) return;
   nav.classList.remove('open');
   navScrim.classList.remove('show');
   const [routeName, resourceId, resourceSection] = name.split('/');
   setActive(routeName);
+  app.dataset.page = routeName;
   window.scrollTo(0, 0);
   try {
     if (routeName === 'prepare') await preparePage(name);
@@ -197,8 +275,11 @@ async function route(name) {
     else if (routeName === 'saved') await savedPage();
     else if (routeName === 'guide') await guidePage();
     else if (routeName === 'pedagogy') await pedagogyPage();
+    else if (routeName === 'geste') gestePage();
     else if (routeName === 'admin') await adminPage();
+    else await preparePage('prepare');
   } catch (error) {
+    if (!siteAuthenticated) return;
     app.innerHTML = `<div class="warning">Une erreur est survenue : ${escapeHtml(error.data?.error || error.message || 'Erreur inconnue')}</div>`;
   }
 }
@@ -299,7 +380,7 @@ async function preparePage(name, preserveState = false) {
       ${state.context.celebrationGuidance ? `<p class="${state.context.isMass === false ? 'warning' : 'notice'}">${escapeHtml(state.context.celebrationGuidance)}</p>` : ''}
       ${state.context.isMass === false ? '<p class="warning"><strong>Cette page prépare des messes.</strong> Le Vendredi saint suit un rite distinct ; vérifiez les chants selon le rituel de la Passion.</p>' : ''}
       ${state.context.uncertain && state.context.boundaryUncertain ? `<div class="warning"><strong>Contexte liturgique à confirmer.</strong>${state.context.uncertaintyReasons.map(reason => `<br>${escapeHtml(reason)}`).join('')}</div>` : ''}
-      ${incompatibilities.length ? `<div class="warning"><strong>Spécifité du temps :</strong><ul>${incompatibilities.map(item => `<li>${escapeHtml(item.message)}</li>`).join('')}</ul></div>` : ''}
+      ${incompatibilities.length ? `<div class="warning"><strong>Spécificité du temps :</strong><ul>${incompatibilities.map(item => `<li>${escapeHtml(item.message)}</li>`).join('')}</ul></div>` : ''}
     </section>
     <div id="save-conflict"></div>
     <section aria-labelledby="principal-heading"><div class="section-heading"><h2 id="principal-heading">Chants requis</h2></div>
@@ -374,7 +455,7 @@ function categoryCard(category) {
       <div class="song-main">
         <a class="song-title" href="#song/${encodeURIComponent(song.id)}">${escapeHtml(song.title)}</a>
         <div class="song-byline">${escapeHtml(song.author || 'Auteur non renseigné')}</div>
-        ${discouraged ? `<p class="muted">${escapeHtml(song.decision.reason || 'Déconseillé — le choix reste possible.')}</p>` : ''}
+        ${discouraged ? `<p class="muted">${escapeHtml(song.decision.lyricsWarning || song.decision.reason || 'Déconseillé — le choix reste possible.')}</p>` : ''}
         ${liturgicalTagsMarkup(song.liturgical_tags)}
       </div>
       <div class="toolbar">
@@ -584,20 +665,29 @@ async function exportPreparation() {
   }
   const saved = await savePreparation();
   if (!saved) return;
-  const response = await fetch(`/api/preparations/${state.preparationId}/export`, { method:'POST' });
-  if (!response.ok) {
-    const data = await response.json();
-    toast(data.error || 'Export impossible.');
-    if (data.missing_files) toast(`${data.error}\n${data.missing_files.join('\n')}`);
-    return;
+  const exportButton = document.querySelector('#export-preparation');
+  if (exportButton) exportButton.disabled = true;
+  try {
+    const response = await fetch(`/api/preparations/${state.preparationId}/export`, { method: 'POST' });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      if (data.code === 'SITE_AUTH_REQUIRED') showSiteLogin();
+      toast([data.error || 'Export impossible.', ...(data.missing_files || [])].join('\n'));
+      return;
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    const filename = response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1];
+    link.download = filename || `messe-${state.date}.zip`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch {
+    toast('Le téléchargement du ZIP a été interrompu. Relancez l’export.');
+  } finally {
+    if (exportButton) exportButton.disabled = false;
   }
-  const blob = await response.blob();
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `messe-${state.date}.zip`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 async function libraryPage() {
@@ -638,14 +728,14 @@ async function libraryPage() {
       const optionalSongs = songs.filter(song => song.category_kind !== 'principal')
         .sort((a, b) => a.category_name.localeCompare(b.category_name, 'fr', { sensitivity: 'base' }) ||
           a.title.localeCompare(b.title, 'fr', { sensitivity: 'base' }));
-      const renderGroup = (title, items) => items.length ? `<section class="library-group"><h2>${title}</h2>${items.map(song => `<article class="library-row">
+      const renderGroup = (title, items) => items.length ? `<section class="library-group"><h2>${title}</h2><div class="song-grid">${items.map(song => `<article class="library-row">
         <div class="song-main">
           <a class="song-title" href="#song/${encodeURIComponent(song.id)}">${escapeHtml(song.title)}</a>
           <div class="song-byline">${escapeHtml(song.category_name)}${song.author ? ` · ${escapeHtml(song.author)}` : ''}</div>
           ${liturgicalTagsMarkup(song.liturgical_tags)}
         </div>
         ${resourceLinksMarkup(song, true)}
-      </article>`).join('')}</section>` : '';
+      </article>`).join('')}</div></section>` : '';
       node.innerHTML = `${renderGroup('Requis', requiredSongs)}${renderGroup('Facultatif', optionalSongs)}`;
     } catch (error) {
       if (requestId !== requestNumber || !document.querySelector('#library-results')) return;
@@ -667,6 +757,7 @@ async function songDetail(id, resourceSection = null) {
         <div><h1>${escapeHtml(song.title)}</h1>
           <p class="song-detail-meta">${escapeHtml(song.category_name)} · ${escapeHtml(song.author || 'Auteur non renseigné')}</p>
           ${liturgicalTagsMarkup(song.liturgical_tags)}
+          <small class="song-usage">${song.usage_count} ${song.usage_count === 1 ? 'utilisation' : 'utilisations'}</small>
         </div>
         ${resourceLinksMarkup(song)}
       </div>
@@ -678,7 +769,7 @@ async function songDetail(id, resourceSection = null) {
     </section>
     <section class="card resource-card" id="song-lyrics">
       <h2>Paroles</h2>
-      ${song.lyrics?.trim() ? `<div class="lyrics-content">${escapeHtml(song.lyrics)}</div>` : '<p class="muted">Paroles absentes pour ce chant.</p>'}
+      ${songLyricsMarkup(song)}
     </section>
     <section class="card resource-card" id="song-pdf">
       <h2>Partition PDF</h2>
@@ -733,6 +824,13 @@ function resourceActionMarkup(song, type) {
   return `<button type="button" class="resource-link" data-open-resource="${type}" data-song-id="${escapeHtml(song.id)}" aria-label="${escapeHtml(resource.label)} : ${escapeHtml(song.title)}" title="Ouvrir ${escapeHtml(resource.label)}">${icon(resource.icon)}<span>${escapeHtml(resource.label)}</span></button>`;
 }
 
+function songLyricsMarkup(song) {
+  if (!song.lyrics?.trim()) return '<p class="empty">Paroles absentes pour ce chant.</p>';
+  const source = safeHttpUrl(song.lyrics_source_url);
+  return `<div class="lyrics-content">${escapeHtml(song.lyrics)}</div>
+    ${source ? `<p class="resource-source"><a href="${escapeHtml(source)}" target="_blank" rel="noopener noreferrer">Source des paroles</a></p>` : ''}`;
+}
+
 async function openResourceModal(songId, type) {
   const dialog = document.querySelector('#resource-dialog');
   const title = document.querySelector('#resource-dialog-title');
@@ -748,15 +846,16 @@ async function openResourceModal(songId, type) {
     const song = await api(`/api/songs/${encodeURIComponent(songId)}`);
     title.textContent = `${type === 'audio' ? 'Audio' : type === 'pdf' ? 'Partition PDF' : 'Paroles'} — ${song.title}`;
     if (type === 'lyrics') {
-      content.innerHTML = song.lyrics?.trim()
-        ? `<div class="lyrics-content">${escapeHtml(song.lyrics)}</div>`
-        : '<p class="empty">Paroles absentes pour ce chant.</p>';
+      content.innerHTML = songLyricsMarkup(song);
       return;
     }
     if (type === 'pdf') {
       const url = `/api/songs/${encodeURIComponent(song.id)}/pdf`;
-      content.innerHTML = `<iframe class="resource-frame pdf-frame" src="${url}" title="Partition PDF de ${escapeHtml(song.title)}"></iframe>
-        <p class="muted">Si l’aperçu PDF ne s’affiche pas, <a href="${url}" target="_blank" rel="noopener">ouvrez la partition dans le navigateur</a>.</p>`;
+      content.innerHTML = song.has_local_partition
+        ? `<iframe class="resource-frame pdf-frame" src="${url}" title="Partition PDF de ${escapeHtml(song.title)}"></iframe>
+          <p><a href="${url}" target="_blank" rel="noopener">Ouvrir la partition dans un nouvel onglet</a></p>`
+        : `<p>La partition est hébergée sur une source externe.</p>
+          <a class="button secondary" href="${url}" target="_blank" rel="noopener">Consulter la source de la partition</a>`;
       return;
     }
     const audioUrl = safeHttpUrl(song.audio_url || song.youtube_url);
@@ -878,7 +977,17 @@ async function pedagogyPage() {
   app.innerHTML = `<div class="page-heading"><h1>Comment préparer une messe</h1><p class="page-intro">Une méthode simple pour choisir les chants à partir de la date et du contexte liturgique.</p></div>
     <article class="card page-note"><ol class="steps-list"><li>Choisir la date de la messe.</li><li>Lire le temps liturgique et la fête affichés automatiquement.</li><li>Choisir les chants requis, puis les chants facultatifs utiles.</li><li>Vérifier les catégories omises et conserver les sélections avant l’enregistrement ou l’export.</li></ol></article>
     <div class="section-heading"><h2>Les temps liturgiques</h2></div>
-    <div class="grid guide-grid">${cards}</div>`;
+    <div class="grid guide-grid">${cards}</div>
+    <section class="card empty-content"><h2>Déroulé détaillé d’une messe</h2></section>`;
+}
+
+function gestePage() {
+  app.innerHTML = `<div class="page-heading"><h1>Geste</h1></div>
+    <div class="grid guide-grid">
+      <section class="card empty-content"><h2>Qu’est-ce qu’un geste ?</h2></section>
+      <section class="card empty-content"><h2>Comment le préparer ?</h2></section>
+      <section class="card empty-content"><h2>Exemples et gestes précédents</h2></section>
+    </div>`;
 }
 
 async function adminPage() {
@@ -912,14 +1021,12 @@ async function adminPage() {
     return;
   }
   const categories = await api('/api/admin/categories');
-  const [adminRules, songs, lyricsStatus, lyricsProposals] = await Promise.all([
+  const [adminRules, songs, celebrations] = await Promise.all([
     api('/api/admin/rules'),
     api('/api/admin/songs'),
-    api('/api/admin/lyrics/status'),
-    api('/api/admin/lyrics/proposals')
+    api('/api/admin/celebrations')
   ]);
   const activeCategories = categories.filter(category => category.active);
-  const lyricsSourcesReady = lyricsStatus.providers.every(provider => provider.status === 'configured');
   app.innerHTML = `
     <div class="page-heading"><h1>Administration</h1><p class="page-intro">Gestion de la bibliothèque, des règles et des contenus du groupe.</p></div>
     <nav class="admin-subnav" aria-label="Sections d’administration">
@@ -930,43 +1037,17 @@ async function adminPage() {
     </nav>
     <section class="card admin-section" id="admin-library">
       <div class="section-heading"><h2>Bibliothèque de chants</h2></div>
-      <section class="lyrics-recovery-panel">
-        <h3>Récupération des paroles</h3>
-        <p class="notice">${lyricsStatus.withLyrics} chants sur ${lyricsStatus.total} possèdent des paroles · ${lyricsStatus.recovered} récupérés automatiquement · ${lyricsStatus.running} en cours · ${lyricsStatus.retry} erreurs temporaires · ${lyricsStatus.awaitingReview} à valider · ${lyricsStatus.needsRecheck} à retester · ${lyricsStatus.notFound} introuvables · ${lyricsStatus.sourceUnconfigured} sources non configurées</p>
-        <ul class="lyrics-provider-status">${lyricsStatus.providers.map(provider => `<li><strong>${escapeHtml(provider.name)}</strong> — ${escapeHtml(provider.status === 'configured' ? 'configurée' : 'à configurer')}${provider.reason ? ` : ${escapeHtml(provider.reason)}` : ''}</li>`).join('')}</ul>
-        ${lyricsStatus.providerAttempts.length ? `<details><summary>Historique des recherches par source</summary><ul class="lyrics-provider-status">${lyricsStatus.providerAttempts.map(item => `<li>${escapeHtml(item.provider)} — ${escapeHtml(item.status)} : ${item.count} · dernière activité ${escapeHtml(item.last_attempt || 'inconnue')}</li>`).join('')}</ul></details>` : ''}
-        <div class="toolbar">
-          <button type="button" class="secondary" data-retry-lyrics="temporary-error" ${lyricsStatus.retry ? '' : 'disabled'}>Relancer les erreurs (${lyricsStatus.retry})</button>
-          <button type="button" class="secondary" data-retry-lyrics="needs-recheck" ${lyricsStatus.needsRecheck ? '' : 'disabled'}>Retester les anciens résultats (${lyricsStatus.needsRecheck})</button>
-          <button type="button" class="secondary" data-retry-lyrics="not-found" ${lyricsStatus.notFound ? '' : 'disabled'}>Relancer les introuvables (${lyricsStatus.notFound})</button>
-          <button type="button" class="secondary" data-retry-lyrics="source-unconfigured" ${lyricsStatus.sourceUnconfigured && lyricsSourcesReady ? '' : 'disabled'}>Relancer les recherches incomplètes (${lyricsStatus.sourceUnconfigured})</button>
-        </div>
-        <h4>Propositions à vérifier (${lyricsProposals.length})</h4>
-        <div class="lyrics-review-queue">${lyricsProposals.length ? lyricsProposals.map(proposal => `
-          <article class="lyrics-review-item">
-            <h4>${escapeHtml(proposal.title)}${proposal.author ? ` — ${escapeHtml(proposal.author)}` : ''}</h4>
-            <p class="muted">${escapeHtml(proposal.detail || 'Validation requise')} · ${escapeHtml(proposal.result_status)}</p>
-            ${proposal.candidateError ? `<p class="warning">${escapeHtml(proposal.candidateError)}</p>` : ''}
-            ${proposal.candidates.length ? proposal.candidates.map((candidate,index) => `
-              <details class="lyrics-candidate">
-                <summary>${escapeHtml(candidate.title)} — ${escapeHtml(candidate.author || 'Auteur non identifié')} · ${escapeHtml(candidate.provider)} · score ${candidate.score}/100<br><span class="muted">${escapeHtml(candidate.reason || '')}</span></summary>
-                <pre>${escapeHtml(candidate.lyrics || 'Aucun texte fourni')}</pre>
-                ${candidate.url ? `<p><a href="${escapeHtml(candidate.url)}" target="_blank" rel="noopener noreferrer">Consulter la source</a></p>` : ''}
-                ${candidate.lyrics ? `<div class="toolbar"><button type="button" data-accept-lyrics="${escapeHtml(proposal.task_id)}" data-candidate-index="${index}">Valider ces paroles</button><button type="button" class="secondary" data-reject-lyrics="${escapeHtml(proposal.task_id)}">Refuser les propositions</button></div>` : ''}
-              </details>
-            `).join('') : '<p class="muted">Aucun texte exploitable enregistré. Relancez la recherche après configuration des sources.</p>'}
-          </article>
-        `).join('') : '<p class="empty">Aucune proposition à valider.</p>'}</div>
-      </section>
       <p class="muted">Les chants sans partition restent conservés et peuvent être complétés ici ; ils restent visibles dans la bibliothèque et la sélection avec un accès PDF indisponible.</p>
       <form id="song-form" class="admin-form">
         <h3 id="song-form-title">Ajouter un chant</h3><input type="hidden" name="editing_id">
-        <div class="form-row"><label>Titre*<input name="title" required autocomplete="off"></label><label>Catégorie*<select name="category_id" required><option value="">Sélectionner une catégorie</option>${activeCategories.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('')}</select></label></div>
-        <div class="toolbar"><button type="button" class="secondary" id="search-song-reference">Rechercher les informations du chant</button></div>
+        <div class="form-row"><label>Titre (obligatoire)<input name="title" maxlength="200" required autocomplete="off"></label><label>Catégorie (obligatoire)<select name="category_id" required><option value="">Sélectionner une catégorie</option>${activeCategories.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('')}</select></label></div>
+        <div class="toolbar"><button type="button" class="secondary" id="search-song-reference">${icon('search')} Rechercher auteur, vidéo et paroles</button></div>
         <div id="song-reference-results" aria-live="polite"></div>
         <div class="form-row"><label>Auteur<input name="author" maxlength="200"></label><label>Référence SECLI<input name="secli_reference" maxlength="40"></label></div>
-        <div class="form-row"><label>Lien audio ou YouTube<input name="audio_url" type="url"></label><label>Partition PDF<input name="pdf" type="file" accept="application/pdf" required><span id="pdf-required-hint" class="muted">Requise pour créer ; facultative si une partition existe déjà.</span></label></div>
+        <div class="form-row"><label>Lien audio ou YouTube<input name="audio_url" type="url"></label><label><span id="pdf-label">Partition PDF (obligatoire)</span><input name="pdf" type="file" accept="application/pdf,.pdf" required></label></div>
+        <p id="current-pdf" hidden></p>
         <label>Paroles<textarea name="lyrics"></textarea></label>
+        <input type="hidden" name="lyrics_source_url">
         <fieldset class="liturgical-tag-fieldset"><legend>Temps liturgiques associés <span class="muted">(facultatif, selon les données vérifiées)</span></legend><div class="tag-choice-list">${liturgicalTagCheckboxes()}</div></fieldset>
         <div class="toolbar"><button id="save-song" type="submit" disabled>Ajouter le chant à la bibliothèque</button><button id="cancel-song-edit" class="secondary" type="button" hidden>Annuler la modification</button></div>
       </form>
@@ -982,11 +1063,12 @@ async function adminPage() {
     </section>
     <section class="card admin-section" id="admin-rules" hidden>
       <h2>Règles liturgiques</h2>
-      <p class="muted">Seules les règles publiées sont appliquées. La publication vaut validation par l’administrateur. Une règle de célébration remplace les règles saisonnières générales.</p>
+      <p class="muted">Seules les règles publiées sont appliquées. Les règles locales et les recommandations exigent une validation pastorale. Une règle de célébration remplace les règles saisonnières générales.</p>
       <form id="rule-form" class="admin-form">
         <input type="hidden" name="rule_id">
         <div class="form-row">
           <label>Titre<input name="title" maxlength="200" required></label>
+          <label>Nature<select name="nature"><option value="official">Officielle</option><option value="local">Locale</option></select></label>
           <label>Type de règle<select name="rule_kind"><option value="liturgical">Règle de célébration</option><option value="recommendation">Recommandation de répertoire</option></select></label>
           <label>Statut<select name="status"><option value="recommended">Recommandé</option><option value="discouraged">Déconseillé</option><option value="incompatible">Incompatible</option></select></label>
           <label>Temps ou célébration<select name="scope">
@@ -995,12 +1077,15 @@ async function adminPage() {
           </select></label>
         </div>
         <div class="form-row">
-          <label>Catégorie ciblée<select name="category_id"><option value="">Toutes</option>${activeCategories.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('')}</select></label>
+          <label>Célébration dédiée<select name="celebration_id"><option value="">Aucune</option>${celebrations.map(item => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.title)} · ${escapeHtml(formatFrenchDate(item.celebration_date))}</option>`).join('')}</select></label>
+          <label>Catégorie ciblée<select name="category_id"><option value="">Toutes</option>${categories.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('')}</select></label>
           <label>Chant ciblé<select name="song_id"><option value="">Tous</option>${songs.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.title)}</option>`).join('')}</select></label>
           <label>Valide à partir du<input name="applies_from" type="date"></label>
           <label>Valide jusqu’au<input name="applies_to" type="date"></label>
         </div>
         <label>Motif<textarea name="reason" maxlength="2000" required></textarea></label>
+        <label>Référence ou source officielle<input name="source_reference" maxlength="500"></label>
+        <label class="checkbox-label"><input type="checkbox" name="pastoral_validated"> Validation pastorale obtenue</label>
         <div class="toolbar"><button id="save-rule" type="submit">Enregistrer en brouillon</button><button id="cancel-rule-edit" class="secondary" type="button" hidden>Annuler la modification</button></div>
       </form>
       <div id="rule-admin-list"></div>
@@ -1011,7 +1096,15 @@ async function adminPage() {
       <div class="toolbar"><button id="backup">${icon('download')} Télécharger une sauvegarde</button><button id="logout" class="secondary">${icon('admin')} Se déconnecter</button></div>
       <hr>
       <h3>Modifier le mot de passe administrateur</h3>
-      <form id="password-form" class="admin-form"><label>Nouveau mot de passe (12 caractères minimum)<div class="password-field"><input type="password" id="new-admin-password" name="password" minlength="12" autocomplete="new-password" required><button type="button" class="icon-button" data-password-toggle="new-admin-password" aria-label="Afficher le mot de passe" aria-pressed="false" title="Afficher le mot de passe">${icon('eye')}</button></div></label><div class="toolbar"><button type="submit">Modifier le mot de passe</button></div></form>
+      <form id="password-form" class="admin-form" data-password-route="/api/admin/password">
+        <label>Mot de passe administrateur actuel<input type="password" name="current_password" autocomplete="current-password" required></label>
+        <label>Nouveau mot de passe (12 caractères minimum)<div class="password-field"><input type="password" id="new-admin-password" name="password" minlength="12" autocomplete="new-password" required><button type="button" class="icon-button" data-password-toggle="new-admin-password" aria-label="Afficher le mot de passe" aria-pressed="false" title="Afficher le mot de passe">${icon('eye')}</button></div></label><div class="toolbar"><button type="submit">Modifier le mot de passe administrateur</button></div></form>
+      <h3>Modifier le mot de passe du site</h3>
+      <form id="site-password-form" class="admin-form" data-password-route="/api/admin/site-password">
+        <label>Mot de passe administrateur actuel<input type="password" name="current_password" autocomplete="current-password" required></label>
+        <label>Nouveau mot de passe du site<input type="password" name="password" minlength="8" autocomplete="new-password" required></label>
+        <div class="toolbar"><button type="submit">Modifier le mot de passe du site</button></div>
+      </form>
     </section>
   `;
   const adminSections = {
@@ -1069,16 +1162,21 @@ async function adminPage() {
     catch (error) { toast(error.data?.error || 'Déconnexion impossible.'); }
   });
   document.querySelector('#backup').addEventListener('click', () => { location.href = '/api/maintenance/backup'; });
-  document.querySelector('#password-form').addEventListener('submit', async event => {
+  document.querySelectorAll('[data-password-route]').forEach(form => form.addEventListener('submit', async event => {
     event.preventDefault();
-    const form = event.currentTarget;
+    const button = form.querySelector('[type=submit]');
+    button.disabled = true;
     try {
-      await api('/api/admin/password', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({password:form.elements.password.value}) });
-      form.reset();
-      toast('Mot de passe modifié. Reconnectez-vous avec le nouveau mot de passe.');
-      await adminPage();
-    } catch (error) { toast(error?.data?.error || error?.message || 'Modification impossible.'); }
-  });
+      await api(form.dataset.passwordRoute, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(Object.fromEntries(new FormData(form)))
+      });
+      if (form.id === 'site-password-form') showSiteLogin();
+      else await adminPage();
+      toast('Mot de passe modifié. Reconnectez-vous.');
+    } catch (error) { toast(error.data?.error || 'Modification impossible.'); }
+    finally { button.disabled = false; }
+  }));
   document.querySelector('#song-form').addEventListener('submit', async event => {
     event.preventDefault();
     const form = event.currentTarget;
@@ -1099,6 +1197,12 @@ async function adminPage() {
       }
     }
     const data = new FormData(form);
+    if (form.dataset.lyricsFromSearch) data.set('lyrics_from_search', 'true');
+    const original = songs.find(item => item.id === songId);
+    if (original && form.elements.lyrics.value === (original.lyrics || '')) {
+      data.delete('lyrics');
+      data.delete('lyrics_source_url');
+    }
     data.set('liturgical_tags', JSON.stringify([...form.querySelectorAll('[data-liturgical-tag]:checked')].map(input => input.dataset.liturgicalTag)));
     if (!form.elements.pdf.files.length) data.delete('pdf');
     try {
@@ -1114,7 +1218,7 @@ async function adminPage() {
     const form = document.querySelector('#song-form');
     const editing = Boolean(form.elements.editing_id.value);
     if (editing) {
-      document.querySelector('#save-song').disabled = !form.elements.title.value.trim();
+      document.querySelector('#save-song').disabled = !form.elements.title.value.trim() || !form.elements.category_id.value;
       return;
     }
     document.querySelector('#save-song').disabled =
@@ -1123,6 +1227,9 @@ async function adminPage() {
       !form.elements.pdf.files.length;
   };
   document.querySelector('#song-form').elements.title.addEventListener('input', updateSongSubmitState);
+  document.querySelector('#song-form').elements.lyrics.addEventListener('input', event => {
+    if (!event.target.value.trim()) event.target.form.elements.lyrics_source_url.value = '';
+  });
   document.querySelector('#song-form').elements.category_id.addEventListener('change', updateSongSubmitState);
   document.querySelector('#song-form').elements.pdf.addEventListener('change', updateSongSubmitState);
   updateSongSubmitState();
@@ -1143,98 +1250,122 @@ async function adminPage() {
     results.innerHTML = '<p class="muted">Recherche des informations et des paroles…</p>';
     try {
       const payload = await api(`/api/admin/song-reference-search?title=${encodeURIComponent(title)}&author=${encodeURIComponent(author)}&secli_reference=${encodeURIComponent(secliReference)}`);
+      if (form.elements.title.value.trim() !== title || form.elements.author.value.trim() !== author ||
+          form.elements.secli_reference.value.trim() !== secliReference) {
+        results.textContent = 'Les critères ont changé. Relancez la recherche.';
+        return;
+      }
       const matches = payload.matches || [];
-      const providerWarning = payload.providerErrors?.length
-        ? `<p class="warning">Sources temporairement indisponibles : ${payload.providerErrors.map(error => `${escapeHtml(error.provider)} — ${escapeHtml(error.message)}`).join('; ')}</p>`
-        : '';
-      results.innerHTML = providerWarning + (matches.length
-        ? `<ol class="metadata-results">${matches.map((item,index) => `<li><div><strong>${escapeHtml(item.title)}</strong><br><span class="muted">${escapeHtml(item.author || 'Auteur non identifié')} · ${escapeHtml(item.source)} · confiance ${item.confidence}% · ${escapeHtml(item.reason || '')}</span></div><details><summary>Vérifier la proposition</summary><pre>${escapeHtml(item.lyrics || 'Paroles non fournies')}</pre></details><div class="toolbar"><a class="button secondary" href="${escapeHtml(payload.youtubeSearchUrl)}" target="_blank" rel="noopener noreferrer">Voir YouTube</a><button type="button" class="secondary" data-apply-reference="${index}">Préremplir pour vérification</button></div></li>`).join('')}</ol>`
-        : `<p class="muted">Aucune correspondance suffisamment fiable. Complétez les champs manuellement.</p><a class="button secondary" href="${escapeHtml(payload.youtubeSearchUrl)}" target="_blank" rel="noopener noreferrer">Rechercher sur YouTube</a>`);
-      document.querySelectorAll('[data-apply-reference]').forEach(button => button.addEventListener('click', () => {
-        const item = matches[Number(button.dataset.applyReference)];
-        form.elements.title.value = item.title;
-        if (item.author) form.elements.author.value = item.author;
-        if (item.secliReference) form.elements.secli_reference.value = item.secliReference;
-        if (item.lyrics) form.elements.lyrics.value = item.lyrics;
-        results.innerHTML = `<p class="success">Informations préremplies depuis ${escapeHtml(item.source)}. Vérifiez les champs avant l’ajout.</p>`;
-      }));
+      const message = {
+        'temporary-error': 'Une source a rencontré une erreur temporaire.',
+        'source-unconfigured': 'La récupération des paroles nécessite une source autorisée.',
+        'not-found': 'Les sources interrogées n’ont trouvé aucune parole correspondante.',
+        ambiguous: 'Les résultats demandent une vérification.',
+        matched: 'Vérifiez la version du chant avant d’utiliser une proposition.'
+      }[payload.status] || '';
+      const providerWarning = (payload.providerErrors || []).map(error => escapeHtml(error.provider)).join(', ');
+      const candidates = matches.map((item, index) => {
+        const source = safeHttpUrl(item.sourceUrl);
+        const video = safeHttpUrl(item.youtubeUrl);
+        return `<li><strong>${escapeHtml(item.title)}</strong><br>
+          <span class="muted">${escapeHtml(item.author || 'Auteur non identifié')} · ${escapeHtml(item.source)} · ${escapeHtml(item.reason)}</span>
+          ${item.lyrics ? `<details><summary>Lire les paroles proposées</summary><pre>${escapeHtml(item.lyrics)}</pre></details>` : ''}
+          <div class="toolbar">
+            ${source ? `<a href="${escapeHtml(source)}" target="_blank" rel="noopener noreferrer">Ouvrir la source</a>` : ''}
+            ${item.author || item.secliReference ? `<button type="button" class="secondary" data-apply-reference="${index}">Utiliser l’auteur et la référence</button>` : ''}
+            ${item.lyrics && source && !form.elements.lyrics.value.trim() ? `<button type="button" class="secondary" data-apply-lyrics="${index}">Utiliser ces paroles</button>` : ''}
+            ${video ? `<a href="${escapeHtml(video)}" target="_blank" rel="noopener noreferrer">Écouter sur YouTube</a>
+              <button type="button" class="secondary" data-apply-match-video="${index}">Utiliser cette vidéo</button>` : ''}
+          </div>
+        </li>`;
+      }).join('');
+      const videos = payload.youtubeVideos || [];
+      results.innerHTML = `
+        <p>${escapeHtml(message)} ${providerWarning ? `Sources indisponibles · ${providerWarning}.` : ''}</p>
+        ${candidates ? `<ol class="metadata-results">${candidates}</ol>` : '<p class="muted">Aucune proposition de fiche.</p>'}
+        <h4>Vidéos YouTube</h4>
+        ${videos.length ? `<ul class="metadata-results">${videos.map((video, index) => `<li>
+          <a href="${escapeHtml(video.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(video.title)}</a>
+          <span class="muted">${escapeHtml(video.channel)}</span>
+          <button type="button" class="secondary" data-apply-video="${index}">Utiliser cette vidéo</button>
+        </li>`).join('')}</ul>` : ''}
+        <a href="${escapeHtml(payload.youtubeSearchUrl)}" target="_blank" rel="noopener noreferrer">Ouvrir la recherche YouTube</a>
+        <p id="reference-feedback" role="status"></p>`;
+      results.onclick = event => {
+        const button = event.target.closest('button');
+        if (!button) return;
+        const feedback = results.querySelector('#reference-feedback');
+        if (form.elements.title.value.trim() !== title) {
+          feedback.textContent = 'Le titre a changé. Relancez la recherche.';
+          return;
+        }
+        const { applyReference, applyLyrics, applyVideo, applyMatchVideo } = button.dataset;
+        if (applyReference !== undefined) {
+          const item = matches[Number(applyReference)];
+          if (item.author) form.elements.author.value = item.author;
+          if (item.secliReference) form.elements.secli_reference.value = item.secliReference;
+        }
+        if (applyLyrics !== undefined) {
+          if (form.elements.lyrics.value.trim()) {
+            feedback.textContent = 'Les paroles déjà saisies sont conservées.';
+            return;
+          }
+          const item = matches[Number(applyLyrics)];
+          form.elements.lyrics.value = item.lyrics;
+          form.elements.lyrics_source_url.value = item.sourceUrl;
+          form.dataset.lyricsFromSearch = 'true';
+        }
+        if (applyVideo !== undefined) form.elements.audio_url.value = videos[Number(applyVideo)].url;
+        if (applyMatchVideo !== undefined) form.elements.audio_url.value = matches[Number(applyMatchVideo)].youtubeUrl;
+        feedback.textContent = 'Formulaire mis à jour. Enregistrez pour appliquer la modification.';
+      };
     } catch (error) {
       results.innerHTML = `<p class="warning">${escapeHtml(error.data?.error || 'Recherche indisponible. Vous pouvez saisir les informations manuellement.')}</p>`;
     } finally {
       searchButton.disabled = false;
     }
   });
-  document.querySelectorAll('[data-retry-lyrics]').forEach(button => button.addEventListener('click', async () => {
-    const resultStatus = button.dataset.retryLyrics;
-    const label = resultStatus === 'not-found' ? 'introuvables'
-      : resultStatus === 'temporary-error' ? 'erreurs temporaires'
-        : resultStatus === 'needs-recheck' ? 'anciens résultats' : 'recherches incomplètes';
-    const count = resultStatus === 'not-found' ? lyricsStatus.notFound
-      : resultStatus === 'temporary-error' ? lyricsStatus.retry
-        : resultStatus === 'needs-recheck' ? lyricsStatus.needsRecheck : lyricsStatus.sourceUnconfigured;
-    if (!await confirmAction(`Relancer ${count} recherche(s) ${label} ? Aucune parole déjà présente ne sera remplacée.`, {
-      title: 'Confirmer la relance'
-    })) return;
-    try {
-      const result = await api('/api/admin/lyrics/retry', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ result_status: resultStatus, confirmed: true })
-      });
-      toast(`${result.queued} recherche(s) ajoutée(s) à la file.`);
-      await adminPage();
-    } catch (error) {
-      toast(error.data?.error || 'Relance impossible.');
-    }
-  }));
-  document.querySelectorAll('[data-accept-lyrics]').forEach(button => button.addEventListener('click', async () => {
-    if (!await confirmAction('Valider ces paroles ? Elles ne seront enregistrées que si la fiche est toujours vide.', {
-      title: 'Valider les paroles'
-    })) return;
-    try {
-      await api(`/api/admin/lyrics/proposals/${encodeURIComponent(button.dataset.acceptLyrics)}/accept`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ candidate_index: Number(button.dataset.candidateIndex) })
-      });
-      toast('Paroles validées et enregistrées.');
-      await adminPage();
-    } catch (error) {
-      toast(error.data?.error || 'Validation impossible.');
-    }
-  }));
-  document.querySelectorAll('[data-reject-lyrics]').forEach(button => button.addEventListener('click', async () => {
-    if (!await confirmAction('Refuser toutes les propositions pour ce chant ?', { title: 'Refuser les paroles' })) return;
-    try {
-      await api(`/api/admin/lyrics/proposals/${encodeURIComponent(button.dataset.rejectLyrics)}/reject`, { method: 'POST' });
-      toast('Propositions refusées.');
-      await adminPage();
-    } catch (error) {
-      toast(error.data?.error || 'Refus impossible.');
-    }
-  }));
   document.querySelectorAll('[data-edit-song]').forEach(button => button.addEventListener('click', () => {
     const song = songs.find(item => item.id === button.dataset.editSong);
     if (!song) return;
     const form = document.querySelector('#song-form');
     form.elements.editing_id.value = song.id;
     form.elements.title.value = song.title;
+    form.elements.category_id.querySelectorAll('[data-inactive]').forEach(option => option.remove());
+    if (!activeCategories.some(category => category.id === song.category_id)) {
+      const old = categories.find(category => category.id === song.category_id);
+      const option = new Option(`${old?.name || song.category_name} (inactive)`, song.category_id);
+      option.dataset.inactive = 'true';
+      form.elements.category_id.add(option);
+    }
     form.elements.category_id.value = song.category_id;
     form.elements.author.value = song.author || '';
     form.elements.secli_reference.value = song.secli_reference || '';
     form.elements.audio_url.value = song.audio_url || song.youtube_url || '';
     form.elements.lyrics.value = song.lyrics || '';
-    if (form.elements.lyrics_source_url) form.elements.lyrics_source_url.value = song.lyrics_source_url || '';
-    if (form.elements.lyrics_origin) form.elements.lyrics_origin.value = song.lyrics_origin || '';
+    delete form.dataset.lyricsFromSearch;
+    form.elements.lyrics_source_url.value = '';
+    form.elements.pdf.value = '';
+    document.querySelector('#song-reference-results').replaceChildren();
     const selectedTags = new Set(getLiturgicalTagIds(song.liturgical_tags));
     form.querySelectorAll('[data-liturgical-tag]').forEach(input => {
       input.checked = selectedTags.has(input.dataset.liturgicalTag);
     });
     form.elements.pdf.required = false;
+    document.querySelector('#pdf-label').textContent = song.has_partition ? 'Remplacer la partition PDF (facultatif)' : 'Ajouter une partition PDF';
+    const currentPdf = document.querySelector('#current-pdf');
+    currentPdf.hidden = false;
+    const pdfLink = `/api/songs/${encodeURIComponent(song.id)}/pdf`;
+    currentPdf.innerHTML = song.has_local_partition
+      ? `Partition associée · <a href="${pdfLink}" target="_blank" rel="noopener">Ouvrir la partition actuelle</a>`
+      : song.has_partition
+        ? `Aucun PDF local · <a href="${pdfLink}" target="_blank" rel="noopener">Consulter la source externe</a>`
+        : 'Aucune partition disponible pour ce chant.';
     document.querySelector('#song-form-title').textContent = `Modifier : ${song.title}`;
     document.querySelector('#save-song').textContent = 'Enregistrer les modifications';
     document.querySelector('#cancel-song-edit').hidden = false;
-    form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    updateSongSubmitState();
+    form.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }));
   document.querySelectorAll('[data-toggle-song]').forEach(button => button.addEventListener('click', async () => {
     const song = songs.find(item => item.id === button.dataset.toggleSong);
@@ -1312,8 +1443,7 @@ async function adminPage() {
     const payload = Object.fromEntries(new FormData(form).entries());
     const ruleId = payload.rule_id;
     delete payload.rule_id;
-    payload.nature = 'official';
-    payload.pastoral_validated = true;
+    payload.pastoral_validated = form.elements.pastoral_validated.checked;
     for (const key of ['category_id', 'song_id', 'celebration_id', 'applies_from', 'applies_to']) {
       payload[key] = payload[key] || null;
     }
@@ -1329,15 +1459,24 @@ async function adminPage() {
   });
   document.querySelector('#cancel-rule-edit').addEventListener('click', () => adminPage());
   document.querySelector('#rule-admin-list').innerHTML = adminRules.length
-    ? `<div class="table-wrap"><table class="table"><thead><tr><th>Règle</th><th>Portée</th><th>État</th><th>Action</th></tr></thead><tbody>${adminRules.map(rule => `<tr><td>${escapeHtml(rule.title)}<br><span class="muted">${rule.rule_kind === 'recommendation' ? 'Recommandation de répertoire' : 'Règle de célébration'} — ${escapeHtml(rule.status)}${rule.reason ? ` — ${escapeHtml(rule.reason)}` : ''}</span></td><td>${escapeHtml(rule.scope || '')}${rule.celebration_id ? '<br>célébration dédiée' : ''}</td><td>${rule.published ? 'Publiée' : 'Brouillon'}</td><td><div class="toolbar"><button class="secondary" data-edit-rule="${escapeHtml(rule.id)}">Modifier</button> <button class="secondary" data-validate-rule="${escapeHtml(rule.id)}" data-published="${rule.published}" data-pastoral-validated="${rule.pastoral_validated}">${rule.published ? 'Désactiver' : 'Publier'}</button></div></td></tr>`).join('')}</tbody></table></div>`
+    ? `<div class="table-wrap"><table class="table"><thead><tr><th>Règle</th><th>Portée</th><th>État</th><th>Action</th></tr></thead><tbody>${adminRules.map(rule => `<tr><td>${escapeHtml(rule.title)}<br><span class="muted">${rule.nature === 'local' ? 'Locale' : 'Officielle'} · ${rule.rule_kind === 'recommendation' ? 'Recommandation de répertoire' : 'Règle de célébration'} · ${escapeHtml(rule.status)}${rule.reason ? ` — ${escapeHtml(rule.reason)}` : ''}</span></td><td>${escapeHtml(rule.scope || '')}${rule.celebration_id ? '<br>célébration dédiée' : ''}</td><td>${rule.published ? 'Publiée' : 'Brouillon'}</td><td><div class="toolbar"><button class="secondary" data-edit-rule="${escapeHtml(rule.id)}">Modifier</button> <button class="secondary" data-validate-rule="${escapeHtml(rule.id)}" data-published="${rule.published}" data-pastoral-validated="${rule.pastoral_validated}">${rule.published ? 'Désactiver' : 'Publier'}</button></div></td></tr>`).join('')}</tbody></table></div>`
     : '<p class="empty">Aucune règle enregistrée.</p>';
   document.querySelectorAll('[data-edit-rule]').forEach(button => button.addEventListener('click', () => {
     const rule = adminRules.find(item => item.id === button.dataset.editRule);
     const form = document.querySelector('#rule-form');
-    for (const field of ['title', 'rule_kind', 'status', 'scope', 'reason',
+    form.elements.scope.querySelectorAll('[data-existing]').forEach(option => option.remove());
+    const scope = rule.scope || 'all';
+    if (![...form.elements.scope.options].some(option => option.value === scope)) {
+      const option = new Option(scope, scope);
+      option.dataset.existing = 'true';
+      form.elements.scope.add(option);
+    }
+    for (const field of ['title', 'nature', 'rule_kind', 'status', 'reason', 'source_reference',
       'category_id', 'song_id', 'celebration_id', 'applies_from', 'applies_to']) {
       form.elements[field].value = rule[field] || '';
     }
+    form.elements.scope.value = scope;
+    form.elements.pastoral_validated.checked = Boolean(rule.pastoral_validated);
     form.elements.rule_id.value = rule.id;
     document.querySelector('#save-rule').textContent = 'Enregistrer les modifications';
     document.querySelector('#cancel-rule-edit').hidden = false;
@@ -1349,11 +1488,16 @@ async function adminPage() {
       await api(`/api/rules/${button.dataset.validateRule}`, {
         method:'PATCH',
         headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({ published, nature: 'official', pastoral_validated: true })
+        body:JSON.stringify({ published })
       });
       await adminPage();
     } catch (error) { toast(error.data?.error || 'Validation impossible.'); }
   }));
 }
 
-await init();
+try {
+  await init();
+} catch (error) {
+  showSiteLogin();
+  document.querySelector('#site-login-error').textContent = error.data?.error || 'Le serveur est momentanément indisponible.';
+}

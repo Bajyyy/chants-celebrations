@@ -26,6 +26,8 @@ test('admin peut valider une proposition et relancer explicitement des recherche
   process.env.BACKUP_DIR = directories.backups;
   process.env.ADMIN_PASSWORD = 'lyrics-integration-test-password';
   process.env.NODE_ENV = 'test';
+  process.env.SITE_PASSWORD = 'site-test-password';
+  process.env.AUTHORIZED_LYRICS_PROVIDERS = 'chants-de-messe';
 
   let server;
   try {
@@ -34,7 +36,22 @@ test('admin peut valider une proposition et relancer explicitement des recherche
     server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');
     const base = `http://127.0.0.1:${server.address().port}`;
-    const request = (url, options = {}) => fetch(`${base}${url}`, options);
+    let sessionCookie;
+    const request = async (url, options = {}) => {
+      const headers = new Headers(options.headers);
+      if (sessionCookie && !headers.has('cookie')) headers.set('cookie', sessionCookie);
+      const response = await fetch(`${base}${url}`, { ...options, headers });
+      const cookie = response.headers.get('set-cookie');
+      if (cookie) sessionCookie = cookie.split(';', 1)[0];
+      return response;
+    };
+    assert.equal((await request('/api/songs')).status, 401);
+    assert.equal((await request('/api/site/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ password: process.env.SITE_PASSWORD })
+    })).status, 200);
+    assert.equal((await request('/api/admin/songs')).status, 401);
     const login = await request('/api/admin/login', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -60,20 +77,19 @@ test('admin peut valider une proposition et relancer explicitement des recherche
     assert.equal(song.secli_reference, 'A 123-1');
     const now = new Date().toISOString();
     const candidate = {
-      provider: 'Test source',
+      provider: 'Chants de Messe',
       title: 'Chant à valider',
       author: 'Auteur',
-      url: 'https://lyrics.example.test/chant',
+      url: 'https://chantsdemesse.fr/chants/fiche-test',
       lyrics: 'Refrain\nTexte vérifié',
       score: 80,
       reason: 'Titre exact; auteur à confirmer',
       highConfidence: false
     };
     db.prepare(`
-      UPDATE lyrics_lookup_tasks
-      SET state='done', result_status='awaiting-review', candidate_json=?, detail='Validation humaine requise.', updated_at=?
-      WHERE song_id=?
-    `).run(JSON.stringify([candidate]), now, song.id);
+      INSERT INTO lyrics_lookup_tasks (id,song_id,state,result_status,candidate_json,created_at,updated_at)
+      VALUES ('lyrics-test',?,'done','awaiting-review',?,?,?)
+    `).run(song.id, JSON.stringify([candidate]), now, now);
 
     const proposalsResponse = await request('/api/admin/lyrics/proposals', { headers: { cookie } });
     assert.equal(proposalsResponse.status, 200);
@@ -89,6 +105,12 @@ test('admin peut valider une proposition et relancer explicitement des recherche
     const savedSong = await (await request(`/api/songs/${song.id}`)).json();
     assert.equal(savedSong.lyrics, candidate.lyrics);
     assert.equal(savedSong.lyrics_origin, 'reviewed');
+    assert.equal(savedSong.lyrics_source_url, candidate.url);
+    const staleDraft = new FormData();
+    staleDraft.set('lyrics', 'Autre texte proposé');
+    staleDraft.set('lyrics_source_url', candidate.url);
+    staleDraft.set('lyrics_from_search', 'true');
+    assert.equal((await request(`/api/songs/${song.id}`, { method: 'PATCH', body: staleDraft })).status, 409);
 
     db.prepare(`
       UPDATE lyrics_lookup_tasks
@@ -105,10 +127,9 @@ test('admin peut valider une proposition et relancer explicitement des recherche
 
     const retrySong = await addSong('Chant à retester');
     db.prepare(`
-      UPDATE lyrics_lookup_tasks
-      SET state='done', result_status='needs-recheck', detail='Ancien résultat à retester.', updated_at=?
-      WHERE song_id=?
-    `).run(new Date().toISOString(), retrySong.id);
+      INSERT INTO lyrics_lookup_tasks (id,song_id,state,result_status,created_at,updated_at)
+      VALUES ('lyrics-retry-test',?,'done','needs-recheck',?,?)
+    `).run(retrySong.id, now, now);
     const unconfirmed = await request('/api/admin/lyrics/retry', {
       method: 'POST',
       headers: { 'content-type': 'application/json', cookie },
@@ -125,7 +146,7 @@ test('admin peut valider une proposition et relancer explicitement des recherche
     assert.equal(db.prepare('SELECT state FROM lyrics_lookup_tasks WHERE song_id=?').get(retrySong.id).state, 'pending');
 
     const status = await (await request('/api/admin/lyrics/status', { headers: { cookie } })).json();
-    assert.equal(status.providers.find(provider => provider.name === 'BibleSlide').status, 'unconfigured');
+    assert.equal(status.providers.find(provider => provider.name === 'Scrolleur Chanteur').status, 'unconfigured');
   } finally {
     if (server) {
       server.close();

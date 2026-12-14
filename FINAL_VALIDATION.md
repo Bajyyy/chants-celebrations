@@ -1,5 +1,44 @@
 # Validation finale
 
+## Reprise du 14 décembre 2026
+
+Le travail reprend le commit `d6a4aac`. La copie examinée de `data/application.sqlite` était à la version 12. Le serveur a archivé la base et les partitions de recette avant de passer cette copie à la version 14.
+
+| Exigence | Contrôle et résultat |
+| --- | --- |
+| Conservation du répertoire | 251 chants et cinq préparations avant et après migration. L’empreinte des titres, auteurs, paroles, noms de PDF et URL de partition, rangés par identifiant de chant, est identique. SQLite renvoie `ok` et aucune violation de clé étrangère. |
+| Kyrie / Prière pénitentielle | Trois chants issus de Kyrie et cinq issus de Prière pénitentielle se retrouvent dans la catégorie fusionnée. Le test de migration couvre aussi la conservation des deux chants d’une préparation ancienne et le transfert d’une règle. |
+| Ajout, modification et PDF | Titre, catégorie et PDF requis à la création. L’API rejette un fichier non PDF et conserve l’ancienne partition lors d’un remplacement invalide. Un remplacement valide est ensuite servi par l’API. L’administration distingue fichier local et source externe. |
+| Recherche et provenance | La même recherche est accessible lors de l’ajout et de l’édition. Le catalogue réel a proposé Mannick et Jo Akepsimas pour « Abraham a pris la route ». Le cache et l’extraction des blocs de paroles sont vérifiés avec des réponses de référence. Une proposition requiert un choix explicite. Le serveur bloque son enregistrement si la fiche a reçu des paroles entre-temps. |
+| Règles locales et officielles | La migration 14 répare les anciennes bases privées de `celebration_id`. L’ouverture et l’enregistrement d’une règle existante ont été vérifiés dans le navigateur. Les règles locales et recommandations exigent une validation pastorale avant publication. |
+| Recommandations | Tests du texte « Déconseillé car contient », des accents et de la ponctuation, des saisons et du tri. Les chants balisés pour le contexte précèdent les autres, puis viennent les chants déconseillés, toujours disponibles au choix. Le compteur ne participe pas au tri. |
+| ZIP et compteur | ZIP ouvert et DOCX vérifié par les tests. Un export sans PDF disponible rend un statut 422 et laisse le compteur inchangé. Le compteur augmente une fois par chant après l’envoi réussi. La génération complète de l’archive précède l’envoi HTTP et les interruptions du flux ferment la réponse. |
+| Navigation et charte SGDF | Les sept pages principales ont été parcourues à 1 330 et 390 px, sans débordement horizontal. La grille de 251 chants, la fiche avec compteur, la modale de paroles, la connexion générale et les formulaires d’administration ont été contrôlés dans le navigateur. Les sections demandées de Geste et « Déroulé détaillé d’une messe » sont vides. |
+| Accès et sessions | Tests des API et du PDF protégés, de la séparation des deux accès, de la persistance au redémarrage, des rotations et de la limitation des tentatives. Les lectures avec session ne déclenchent plus de réécriture SQLite. Le navigateur a vérifié la déconnexion générale. |
+| Déploiement | Le contrôle d’état Docker suit le port dynamique. Docker était indisponible sur ce poste pour cette reprise. Render et le proxy de production restent à valider au déploiement. |
+
+### Partitions issues des liens existants
+
+- **Comme lui** a produit un ZIP valide depuis l’URL Drive déjà enregistrée. La partition extraite et rendue correspond à « Comme lui » de Robert Lebel. La fiche reste associée à sa source distante. [Fiche de l’œuvre chez Chantons en Église](https://www.chantonseneglise.fr/chant/13686/comme-lui)
+- **Recevez le Christ** est conservé avec ses paroles et son lien d’origine. Ce lien ne fournit pas de PDF utilisable pour l’export. La partition de référence est celle des Éditions de l’Emmanuel, cote SECLI **D74-13**. Il faut charger un exemplaire autorisé depuis le formulaire d’édition pour que ce chant puisse être exporté. [Fiche de la partition chez Emmanuel Music](https://emmanuelmusic.net/produit/recevez-le-christ-partiev/)
+
+La récupération de paroles demande de configurer les sources couvertes par les droits du groupe. Les résultats vidéo intégrés demandent une clé YouTube Data API v3. Les recherches réelles de métadonnées ont été vérifiées. Les paroles et les vidéos des fournisseurs activés n’ont pas été testées en conditions réelles avec des droits et une clé de production. [Mentions de Chants de Messe](https://chantsdemesse.fr/mentions-legales) · [YouTube Data API](https://developers.google.com/youtube/data/reference/rest/v3/search/list)
+
+La catégorie **Identité visuelle** du portail SGDF était accessible. Elle référence la charte, les logos, le papier déchiré, les pictogrammes, les chemins et les trois polices utilisés dans l’interface. Les fichiers locaux ont suffi à la refonte. [Ressources SGDF](https://chefscadres.sgdf.fr/ressources/#/explore/category/173)
+
+### Fichiers et commandes
+
+- Interface et styles · `public/index.html`, `public/app.js`, `public/styles.css`.
+- Serveur et données · `server.js`, `src/database.js`, `src/liturgy.js`, `src/lyrics-system.js`, `src/session-store.js`.
+- Configuration et documentation · `.env.example`, `Dockerfile`, `compose.yaml`, `README.md`, `ARCHITECTURE.md`, `DEPLOYMENT_QNAP.md`, `FINAL_VALIDATION.md`.
+- Tests · `test/database.test.js`, `test/liturgy.test.js`, `test/lyrics-system.test.js`, `test/server-liturgy.test.js`, `test/server-lyrics.test.js`, `test/server-persistence.test.js`.
+
+Validation automatisée · **36 tests réussis** avec `npm test`. La recette a utilisé des copies sous `backups/`. Les répertoires d’origine `data/` et `storage/` n’ont pas changé. Aucun réimport Excel n’a été exécuté sur la base existante. Aucun push ni déploiement.
+
+Commandes locales · `npm ci`, `npm test`, puis `npm start` avec `NODE_ENV=development` et les paramètres de [configuration](./README.md). Pour un déploiement autorisé, utiliser `docker compose up --build -d` sur l’hôte Docker, ou conserver sur Render les commandes `npm ci` et `npm start` du service Node existant. En production, renseigner `PUBLIC_URL` en HTTPS, `SESSION_SECRET`, ainsi que `ADMIN_PASSWORD` et `SITE_PASSWORD` au premier démarrage.
+
+## Historique des validations précédentes
+
 Date de validation : 27 novembre 2026. Les contrôles applicatifs et Docker Compose sont locaux; aucun QNAP n’était accessible.
 
 ## Addendum final — état réel de la bibliothèque (13 décembre 2026)

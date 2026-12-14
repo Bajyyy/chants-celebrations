@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import os from 'node:os';
+import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { createDatabase, db } from './src/database.js';
 import { SqliteSessionStore } from './src/session-store.js';
@@ -110,7 +111,13 @@ try {
 } catch {
   throw new Error('TIMEZONE doit être un identifiant de fuseau horaire IANA valide.');
 }
-await createDatabase();
+await createDatabase({
+  beforeMigration: () => createBackup({
+    outputPath: path.join(backupDirectory, `avant-migration-${new Date().toISOString().replace(/[:.]/g, '-')}-${crypto.randomUUID()}.zip`),
+    dataDirectory: process.env.DATA_DIR,
+    storageDirectory
+  })
+});
 const lyricsSystem = new LyricsSystem();
 
 const upload = multer({
@@ -127,7 +134,7 @@ app.use(session({
   store: new SqliteSessionStore(),
   resave: false,
   saveUninitialized: false,
-  rolling: true,
+  rolling: false,
   cookie: { httpOnly: true, secure: isProduction, sameSite: 'lax', maxAge: 8 * 60 * 60 * 1000 }
 }));
 app.use((req, res, next) => {
@@ -140,13 +147,8 @@ app.use((req, res, next) => {
   }
   const origin = req.get('origin');
   if (origin && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
-    let originHost;
-    try {
-      originHost = new URL(origin).host;
-    } catch {
-      return sendError(res, 403, 'Origine de requête invalide.');
-    }
-    if (originHost !== req.get('host')) return sendError(res, 403, 'Origine de requête non autorisée.');
+    const expectedOrigin = isProduction ? new URL(process.env.PUBLIC_URL).origin : `${req.protocol}://${req.get('host')}`;
+    if (origin !== expectedOrigin) return sendError(res, 403, 'Origine de requête non autorisée.');
   }
   next();
 });
@@ -157,7 +159,7 @@ function sendError(res, status, message, extra = {}) {
 }
 
 function requireAdmin(req, res, next) {
-  if (!req.session.admin) return sendError(res, 401, 'Connexion administrateur requise.');
+  if (!hasAdminAccess(req)) return sendError(res, 401, 'Connexion administrateur requise.');
   next();
 }
 
@@ -188,7 +190,7 @@ async function ensureAdminPassword() {
   const existing = db.prepare('SELECT id, password_hash FROM admins LIMIT 1').get();
   if (existing) return;
   const password = process.env.ADMIN_PASSWORD || '';
-  if (password.length < 12 || ['admin-change-me', 'password', 'password123456'].includes(password.toLowerCase())) {
+  if (bcrypt.truncates(password) || password.length < 12 || ['admin-change-me', 'password', 'password123456'].includes(password.toLowerCase())) {
     throw new Error('Aucun administrateur n’existe. Définissez ADMIN_PASSWORD (12 caractères minimum) avant le premier démarrage.');
   }
   const hash = await bcrypt.hash(password, 12);
@@ -207,7 +209,7 @@ async function ensureSitePassword() {
   if (existing) return;
   const password = process.env.SITE_PASSWORD || '';
   const minLength = isProduction ? 8 : 6;
-  if (password.length < minLength || ['change-me', 'password', 'password123456', 'admin-change-me'].includes(password.toLowerCase())) {
+  if (bcrypt.truncates(password) || password.length < minLength || ['change-me', 'password', 'password123456', 'admin-change-me'].includes(password.toLowerCase())) {
     throw new Error(`Aucun mot de passe d’accès au site n’est configuré. Définissez SITE_PASSWORD (${minLength} caractères minimum, différent de ADMIN_PASSWORD) avant le premier démarrage.`);
   }
   const admin = db.prepare('SELECT password_hash FROM admins LIMIT 1').get();
@@ -235,32 +237,44 @@ pruneSessions.unref();
 const loginAttempts = new Map();
 const siteLoginAttempts = new Map();
 
+function credentialVersion(hash) {
+  return crypto.createHmac('sha256', process.env.SESSION_SECRET).update(hash).digest('hex');
+}
+
+function getAdmin() {
+  return db.prepare('SELECT id, password_hash FROM admins LIMIT 1').get();
+}
+
+function hasAdminAccess(req) {
+  return Boolean(req.session.admin && req.session.admin === credentialVersion(getAdmin()?.password_hash || ''));
+}
+
+function hasSiteAccess(req) {
+  return Boolean(req.session.siteAccess && req.session.siteAccess === credentialVersion(getSitePasswordHash()));
+}
+
 function attemptAllowed(store, ip) {
   const now = Date.now();
   const entry = store.get(ip);
-  if (!entry) return true;
-  if (entry.until && entry.until > now) return false;
-  if (entry.until && entry.until <= now) store.delete(ip);
+  if (entry?.until > now && entry.count >= 5) return false;
+  if (entry?.until <= now) store.delete(ip);
   if (store.size > 10000) {
     for (const [address, attempt] of store) {
-      if (!attempt.until || attempt.until <= now) store.delete(address);
+      if (attempt.until <= now) store.delete(address);
       if (store.size <= 8000) break;
     }
   }
+  if (!store.has(ip) && store.size >= 10000) return false;
+  const attempt = store.get(ip) || { count: 0, until: now + 15 * 60 * 1000 };
+  attempt.count += 1;
+  store.set(ip, attempt);
   return true;
-}
-
-function recordFailedAttempt(store, ip) {
-  const entry = store.get(ip) || { count: 0, until: 0 };
-  entry.count += 1;
-  if (entry.count >= 5) entry.until = Date.now() + 15 * 60 * 1000;
-  store.set(ip, entry);
 }
 
 app.get('/api/health', (_req, res) => res.json({ ok: true }));
 
-app.get('/api/site/session', (req, res) => res.json({
-  authenticated: Boolean(req.session.siteAccess),
+app.get('/api/site/session', (req, res) => res.set('Cache-Control', 'no-store').json({
+  authenticated: hasSiteAccess(req),
   configured: Boolean(getSitePasswordHash())
 }));
 
@@ -272,16 +286,15 @@ app.post('/api/site/login', async (req, res) => {
   const password = String(req.body?.password || '');
   if (!password) return sendError(res, 400, 'Mot de passe requis.');
   const siteHash = getSitePasswordHash();
-  if (!siteHash || !(await bcrypt.compare(password, siteHash))) {
-    recordFailedAttempt(siteLoginAttempts, ip);
+  if (!siteHash || bcrypt.truncates(password) || !(await bcrypt.compare(password, siteHash)) || siteHash !== getSitePasswordHash()) {
     return sendError(res, 401, 'Mot de passe d’accès au site incorrect.');
   }
   siteLoginAttempts.delete(ip);
-  const keepAdmin = Boolean(req.session.admin);
+  const keepAdmin = hasSiteAccess(req) && hasAdminAccess(req) ? req.session.admin : null;
   req.session.regenerate(err => {
     if (err) return sendError(res, 500, 'Impossible de créer la session.');
-    req.session.siteAccess = true;
-    if (keepAdmin) req.session.admin = true;
+    req.session.siteAccess = credentialVersion(siteHash);
+    if (keepAdmin) req.session.admin = keepAdmin;
     req.session.save(saveError => {
       if (saveError) return sendError(res, 500, 'Impossible d’enregistrer la session.');
       res.json({ ok: true });
@@ -301,7 +314,8 @@ app.use('/api', (req, res, next) => {
   if (['/health', '/site/session', '/site/login', '/site/logout'].includes(req.path)) {
     return next();
   }
-  if (!req.session.siteAccess) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!hasSiteAccess(req)) {
     return sendError(res, 401, 'Mot de passe d’accès au site requis.', { code: 'SITE_AUTH_REQUIRED' });
   }
   next();
@@ -313,16 +327,16 @@ app.post('/api/admin/login', async (req, res) => {
   const password = String(req.body?.password || '');
   if (!password) return sendError(res, 400, 'Mot de passe requis.');
   const admin = db.prepare('SELECT * FROM admins LIMIT 1').get();
-  if (!admin || !(await bcrypt.compare(password, admin.password_hash))) {
-    recordFailedAttempt(loginAttempts, ip);
+  if (!admin || bcrypt.truncates(password) || !(await bcrypt.compare(password, admin.password_hash)) ||
+      admin.password_hash !== getAdmin()?.password_hash) {
     return sendError(res, 401, 'Mot de passe incorrect.');
   }
   loginAttempts.delete(ip);
-  const keepSiteAccess = Boolean(req.session.siteAccess);
+  const keepSiteAccess = req.session.siteAccess;
   req.session.regenerate(err => {
     if (err) return sendError(res, 500, 'Impossible de créer la session.');
-    if (keepSiteAccess) req.session.siteAccess = true;
-    req.session.admin = true;
+    req.session.siteAccess = keepSiteAccess;
+    req.session.admin = credentialVersion(admin.password_hash);
     req.session.save(saveError => {
       if (saveError) return sendError(res, 500, 'Impossible d’enregistrer la session administrateur.');
       res.json({ ok: true });
@@ -331,7 +345,7 @@ app.post('/api/admin/login', async (req, res) => {
 });
 
 app.post('/api/admin/logout', (req, res) => {
-  const keepSiteAccess = Boolean(req.session.siteAccess);
+  const keepSiteAccess = req.session.siteAccess;
   req.session.regenerate(error => {
     if (error) return sendError(res, 500, 'Impossible de fermer la session administrateur.');
     req.session.siteAccess = keepSiteAccess;
@@ -343,45 +357,61 @@ app.post('/api/admin/logout', (req, res) => {
   });
 });
 
-app.post('/api/admin/password', requireAdmin, async (req, res) => {
+async function confirmPasswordChange(req, res, next) {
+  const current = String(req.body?.current_password || '');
+  const admin = getAdmin();
+  if (!current || bcrypt.truncates(current) || !admin || !(await bcrypt.compare(current, admin.password_hash)) ||
+      !hasAdminAccess(req) || !hasSiteAccess(req)) {
+    return sendError(res, 403, 'Mot de passe administrateur actuel incorrect ou session expirée.');
+  }
+  next();
+}
+
+app.post('/api/admin/password', requireAdmin, confirmPasswordChange, async (req, res) => {
   const password = String(req.body?.password || '');
-  if (password.length < 12) return sendError(res, 400, 'Le nouveau mot de passe doit contenir au moins 12 caractères.');
+  if (password.length < 12 || bcrypt.truncates(password)) {
+    return sendError(res, 400, 'Saisissez un mot de passe de 12 caractères minimum et de 72 octets maximum.');
+  }
   const siteHash = getSitePasswordHash();
   if (siteHash && await bcrypt.compare(password, siteHash)) {
     return sendError(res, 400, 'Le mot de passe administrateur doit être différent du mot de passe d’accès au site.');
   }
   const admin = db.prepare('SELECT * FROM admins LIMIT 1').get();
   if (!admin) return sendError(res, 500, 'Compte administrateur introuvable.');
-  db.prepare('UPDATE admins SET password_hash = ? WHERE id = ?').run(await bcrypt.hash(password, 12), admin.id);
-  db.prepare('DELETE FROM admin_sessions').run();
-  req.session.destroy(error => {
-    if (error) return sendError(res, 500, 'Le mot de passe a changé, mais la session n’a pas pu être fermée.');
-    res.clearCookie('chants_sid', { httpOnly: true, secure: isProduction, sameSite: 'lax' });
-    res.json({ ok: true });
-  });
+  const hash = await bcrypt.hash(password, 12);
+  if (!hasAdminAccess(req) || !hasSiteAccess(req) || siteHash !== getSitePasswordHash()) {
+    return sendError(res, 409, 'Les identifiants ont changé. Reconnectez-vous.');
+  }
+  db.prepare('UPDATE admins SET password_hash = ? WHERE id = ?').run(hash, admin.id);
+  req.session.admin = null;
+  res.json({ ok: true });
 });
 
-app.post('/api/admin/site-password', requireAdmin, async (req, res) => {
+app.post('/api/admin/site-password', requireAdmin, confirmPasswordChange, async (req, res) => {
   const password = String(req.body?.password || '');
   const minLength = isProduction ? 8 : 6;
-  if (password.length < minLength) {
-    return sendError(res, 400, `Le mot de passe du site doit contenir au moins ${minLength} caractères.`);
+  if (password.length < minLength || bcrypt.truncates(password)) {
+    return sendError(res, 400, `Le mot de passe du site doit contenir au moins ${minLength} caractères et au plus 72 octets.`);
   }
   const admin = db.prepare('SELECT password_hash FROM admins LIMIT 1').get();
   if (admin && await bcrypt.compare(password, admin.password_hash)) {
     return sendError(res, 400, 'Le mot de passe du site doit être différent du mot de passe administrateur.');
   }
   const hash = await bcrypt.hash(password, 12);
+  if (!hasAdminAccess(req) || !hasSiteAccess(req)) {
+    return sendError(res, 409, 'Les identifiants ont changé. Reconnectez-vous.');
+  }
   db.prepare(`
     INSERT INTO site_settings (key, value, updated_at)
     VALUES ('site_password_hash', ?, ?)
     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
   `).run(hash, new Date().toISOString());
-  res.json({ ok: true });
+  res.clearCookie('chants_sid', { httpOnly: true, secure: isProduction, sameSite: 'lax' });
+  req.session.destroy(() => res.json({ ok: true }));
 });
 
 app.get('/api/admin/session', (req, res) => res.json({
-  authenticated: Boolean(req.session.admin),
+  authenticated: hasAdminAccess(req),
   configured: Boolean(db.prepare('SELECT id FROM admins LIMIT 1').get())
 }));
 
@@ -502,10 +532,12 @@ app.get('/api/admin/songs', requireAdmin, (_req, res) => {
   `).all();
   res.json(songs.map(song => {
     const { composer, ...publicSong } = song;
+    const localPartition = Boolean(song.pdf_filename && isReadablePdfFile(path.join(storageDirectory, song.pdf_filename)));
     return {
       ...publicSong,
       usage_count: Number(song.usage_count || 0),
-      has_partition: Boolean((song.pdf_filename && isReadablePdfFile(path.join(storageDirectory, song.pdf_filename))) || song.partition_url)
+      has_local_partition: localPartition,
+      has_partition: localPartition || Boolean(song.partition_url)
     };
   }));
 });
@@ -518,12 +550,9 @@ app.get('/api/admin/song-reference-search', requireAdmin, async (req, res) => {
   try {
     const result = await lyricsSystem.searchReference(title, author, secliReference);
     res.json({
+      ...result,
       title,
-      youtubeSearchUrl: `https://www.youtube.com/results?search_query=${encodeURIComponent(title)}`,
-      youtubeVideos: result.youtubeVideos || [],
-      matches: result.matches,
-      providerErrors: result.providerErrors,
-      providers: result.providers
+      youtubeSearchUrl: `https://www.youtube.com/results?search_query=${encodeURIComponent([title, author, 'chant'].filter(Boolean).join(' '))}`
     });
   } catch (error) {
     res.json({
@@ -531,7 +560,8 @@ app.get('/api/admin/song-reference-search', requireAdmin, async (req, res) => {
       youtubeSearchUrl: `https://www.youtube.com/results?search_query=${encodeURIComponent(title)}`,
       youtubeVideos: [],
       matches: [],
-      providerErrors: [{ provider: 'all', message: error.message }],
+      status: 'temporary-error',
+      providerErrors: [{ provider: 'Recherche', message: 'Recherche momentanément indisponible.' }],
       warning: 'La recherche automatique est momentanément indisponible.'
     });
   }
@@ -600,6 +630,8 @@ app.post('/api/admin/lyrics/proposals/:taskId/accept', requireAdmin, (req, res) 
     return sendError(res, 409, `Propositions illisibles : ${error.message}`);
   }
   const candidate = candidates[candidateIndex];
+  const authorized = lyricsSystem.providerStatus().some(provider => provider.name === candidate?.provider && provider.status === 'configured');
+  if (candidate && !authorized) return sendError(res, 403, 'La source de cette proposition doit être autorisée.');
   if (!candidate?.lyrics?.trim()) return sendError(res, 400, 'Cette proposition ne contient pas de paroles à valider.');
   const now = new Date().toISOString();
   const update = db.prepare(`
@@ -690,12 +722,32 @@ app.get('/api/songs/:id', (req, res) => {
     WHERE s.id = ? AND s.active = 1 AND c.active = 1
   `).get(req.params.id);
   if (!song) return sendError(res, 404, 'Chant introuvable.');
+  const localPartition = Boolean(song.pdf_filename && isReadablePdfFile(path.join(storageDirectory, song.pdf_filename)));
   res.json({
     ...song,
     usage_count: Number(song.usage_count || 0),
-    has_partition: Boolean((song.pdf_filename && isReadablePdfFile(path.join(storageDirectory, song.pdf_filename))) || song.partition_url)
+    has_local_partition: localPartition,
+    has_partition: localPartition || Boolean(song.partition_url)
   });
 });
+
+function songLyrics(body, existing = {}) {
+  const submitted = typeof body?.lyrics === 'string';
+  if (!submitted) return null;
+  const text = body.lyrics.slice(0, 100000).replace(/\r\n?/g, '\n').trim();
+  if (text === String(existing.lyrics || '').replace(/\r\n?/g, '\n').trim()) {
+    return null;
+  }
+  const rawSource = String(body.lyrics_source_url || '').trim();
+  const source = rawSource ? parseAudioLink(rawSource)?.audioUrl || null : null;
+  if (text && rawSource && !source) return { invalid: true };
+  return {
+    text: text || null,
+    origin: text ? (source ? 'reviewed' : 'manual') : null,
+    source: text ? source : null,
+    status: text ? 'filled' : 'missing'
+  };
+}
 
 app.post('/api/songs', requireAdmin, upload.single('pdf'), (req, res) => {
   const title = String(req.body?.title || '').trim();
@@ -723,26 +775,22 @@ app.post('/api/songs', requireAdmin, upload.single('pdf'), (req, res) => {
   if (!category) return sendError(res, 400, 'Catégorie inconnue.');
   const id = crypto.randomUUID();
   const filename = `${id}.pdf`;
+  const lyrics = songLyrics(req.body);
+  if (lyrics?.invalid) return sendError(res, 400, 'La source des paroles doit être une URL HTTP ou HTTPS.');
   fs.mkdirSync(storageDirectory, { recursive: true });
   fs.writeFileSync(path.join(storageDirectory, filename), req.file.buffer, { flag: 'wx' });
   const now = new Date().toISOString();
-  db.prepare(`
+  try {
+    db.prepare(`
     INSERT INTO songs (id, title, author, composer, category_id, pdf_filename, lyrics, lyrics_origin, lyrics_source_url, lyrics_status, audio_url, youtube_url, validation_status, active, created_at, updated_at, liturgical_tags, secli_reference)
     VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', 1, ?, ?, ?, ?)
   `).run(id, title, String(req.body.author || '').trim().slice(0, 200) || null, categoryId, filename,
-    String(req.body.lyrics || '').slice(0, 100000) || null,
-    req.body.lyrics ? (req.body.lyrics_origin === 'manual' ? 'manual' : 'unknown') : null,
-    String(req.body.lyrics_source_url || '').slice(0, 2048) || null,
-    req.body.lyrics ? 'filled' : 'missing',
+    lyrics?.text || null, lyrics?.origin || null, lyrics?.source || null, lyrics?.status || 'missing',
     audioLinks?.audioUrl || null,
     audioLinks?.youtubeUrl || null, now, now, JSON.stringify(liturgicalTags), secliReference);
-  if (!String(req.body.lyrics || '').trim()) {
-    const now = new Date().toISOString();
-    db.prepare(`
-      INSERT OR IGNORE INTO lyrics_lookup_tasks
-      (id,song_id,state,attempts,next_run_at,result_status,created_at,updated_at)
-      VALUES (?, ?, 'pending', 0, NULL, NULL, ?, ?)
-    `).run(crypto.randomUUID(), id, now, now);
+  } catch (error) {
+    fs.rmSync(path.join(storageDirectory, filename), { force: true });
+    throw error;
   }
   res.status(201).json(db.prepare('SELECT * FROM songs WHERE id = ?').get(id));
 });
@@ -766,13 +814,18 @@ app.patch('/api/songs/:id', requireAdmin, upload.single('pdf'), (req, res) => {
     }
   }
   const categoryId = req.body?.category_id ?? song.category_id;
-  if (!db.prepare('SELECT id FROM categories WHERE id = ? AND active = 1').get(categoryId)) {
+  if (categoryId !== song.category_id && !db.prepare('SELECT id FROM categories WHERE id = ? AND active = 1').get(categoryId)) {
     return sendError(res, 400, 'Catégorie inconnue ou inactive.');
   }
   const title = req.body?.title == null ? song.title : String(req.body.title).trim();
   if (!title || title.length > 200) return sendError(res, 400, 'Le titre est requis et ne doit pas dépasser 200 caractères.');
   const validationStatus = req.body?.validation_status ?? song.validation_status;
   if (!['draft', 'published'].includes(validationStatus)) return sendError(res, 400, 'Statut de validation invalide.');
+  if (req.body?.lyrics_from_search === 'true' && song.lyrics?.trim()) {
+    return sendError(res, 409, 'Des paroles ont été enregistrées entre-temps. Rouvrez la fiche avant de la modifier.');
+  }
+  const lyrics = songLyrics(req.body, song);
+  if (lyrics?.invalid) return sendError(res, 400, 'La source des paroles doit être une URL HTTP ou HTTPS.');
   const filename = req.file ? `${crypto.randomUUID()}.pdf` : null;
   let replacementPdfPath = null;
   if (req.file) {
@@ -801,10 +854,10 @@ app.patch('/api/songs/:id', requireAdmin, upload.single('pdf'), (req, res) => {
     categoryId, filename,
     Object.hasOwn(req.body || {}, 'secli_reference') ? 1 : 0,
     String(req.body?.secli_reference || '').trim().slice(0, 40) || null,
-    Object.hasOwn(req.body || {}, 'lyrics') ? 1 : 0, String(req.body?.lyrics || '').slice(0, 100000) || null,
-    Object.hasOwn(req.body || {}, 'lyrics_origin') ? 1 : 0, req.body?.lyrics_origin === 'manual' ? 'manual' : null,
-    Object.hasOwn(req.body || {}, 'lyrics_source_url') ? 1 : 0, String(req.body?.lyrics_source_url || '').slice(0, 2048) || null,
-    Object.hasOwn(req.body || {}, 'lyrics') ? 1 : 0, Object.hasOwn(req.body || {}, 'lyrics') ? (String(req.body?.lyrics || '').trim() ? 'filled' : 'missing') : null,
+    lyrics ? 1 : 0, lyrics?.text ?? null,
+    lyrics ? 1 : 0, lyrics?.origin ?? null,
+    lyrics ? 1 : 0, lyrics?.source ?? null,
+    lyrics ? 1 : 0, lyrics?.status ?? null,
     hasAudioLink ? 1 : 0, audioLinks?.audioUrl || null,
     hasAudioLink ? 1 : 0, audioLinks?.youtubeUrl || null,
     hasLiturgicalTags ? 1 : 0, hasLiturgicalTags ? JSON.stringify(liturgicalTags) : null,
@@ -818,7 +871,11 @@ app.patch('/api/songs/:id', requireAdmin, upload.single('pdf'), (req, res) => {
   }
   if (filename && song.pdf_filename && filename !== song.pdf_filename &&
       db.prepare('SELECT COUNT(*) AS count FROM songs WHERE pdf_filename = ?').get(song.pdf_filename).count === 0) {
-    fs.rmSync(path.join(storageDirectory, song.pdf_filename), { force: true });
+    try {
+      fs.rmSync(path.join(storageDirectory, song.pdf_filename), { force: true });
+    } catch (error) {
+      console.error('Nettoyage de l’ancienne partition impossible :', error.message);
+    }
   }
   res.json(db.prepare('SELECT * FROM songs WHERE id = ?').get(req.params.id));
 });
@@ -859,18 +916,18 @@ app.get('/api/songs/:id/pdf', (req, res) => {
   const song = db.prepare(`
     SELECT s.pdf_filename, s.partition_url, s.title FROM songs s
     JOIN categories c ON c.id = s.category_id
-    WHERE s.id = ? AND s.active = 1 AND c.active = 1
-  `).get(req.params.id);
+    WHERE s.id = ? AND ((s.active = 1 AND c.active = 1) OR ? = 1)
+  `).get(req.params.id, hasAdminAccess(req) ? 1 : 0);
   if (!song) return sendError(res, 404, 'Chant introuvable.');
-  if (!song.pdf_filename && song.partition_url) {
+  const file = song.pdf_filename ? path.join(storageDirectory, song.pdf_filename) : null;
+  const localPdfAvailable = file && isReadablePdfFile(file);
+  if (!localPdfAvailable && song.partition_url) {
     try {
       const url = new URL(song.partition_url);
       if (['http:', 'https:'].includes(url.protocol)) return res.redirect(302, url.toString());
     } catch {}
   }
-  if (!song.pdf_filename) return sendError(res, 404, 'Partition PDF manquante ou illisible.');
-  const file = path.join(storageDirectory, song.pdf_filename);
-  if (!isReadablePdfFile(file)) return sendError(res, 404, 'Partition PDF manquante ou illisible.');
+  if (!localPdfAvailable) return sendError(res, 404, 'Partition PDF manquante ou illisible.');
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `inline; filename="partition.pdf"; filename*=UTF-8''${encodeURIComponent(song.title)}.pdf`);
   res.sendFile(file);
@@ -938,9 +995,13 @@ function liturgySelection(date, celebrationId) {
   return { context, categories: evaluatedCategories };
 }
 
-function validateLiturgicalSelection(date, celebrationId, selection) {
+function validateLiturgicalSelection(date, celebrationId, selection, previousSelection = []) {
   const evaluation = liturgySelection(date, celebrationId);
   if (evaluation.error) return evaluation.error;
+  const previousKyrie = new Set(previousSelection.filter(item => item?.category_id === 'kyrie').map(item => item.song_id));
+  const keptKyrie = previousKyrie.size > 1 && selection
+    .filter(item => item?.category_id === 'kyrie')
+    .every(item => previousKyrie.has(item.song_id));
   const seenCategories = new Set();
   const seenSongs = new Set();
   const songsById = new Map(evaluation.categories.flatMap(category => category.songs).map(song => [song.id, song]));
@@ -950,7 +1011,8 @@ function validateLiturgicalSelection(date, celebrationId, selection) {
     }
     if (seenSongs.has(`${item.category_id}:${item.song_id}`)) return 'Un même chant ne peut pas être sélectionné plusieurs fois dans une catégorie.';
     seenSongs.add(`${item.category_id}:${item.song_id}`);
-    if (seenCategories.has(item.category_id) && item.category_id !== 'chants-scouts') {
+    const allowsMultiple = item.category_id === 'chants-scouts' || (item.category_id === 'kyrie' && keptKyrie);
+    if (seenCategories.has(item.category_id) && !allowsMultiple) {
       return 'Un seul chant par catégorie peut être sélectionné.';
     }
     seenCategories.add(item.category_id);
@@ -1003,6 +1065,10 @@ app.get('/api/celebrations', (req, res) => {
   res.json(rows);
 });
 
+
+app.get('/api/admin/celebrations', requireAdmin, (_req, res) => {
+  res.json(db.prepare('SELECT id, title, celebration_date FROM celebrations ORDER BY celebration_date, title').all());
+});
 
 app.get('/api/admin/rules', requireAdmin, (_req, res) => {
   res.json(db.prepare('SELECT * FROM liturgical_rules ORDER BY published DESC, title').all());
@@ -1186,7 +1252,8 @@ app.put('/api/preparations/:id', (req, res) => {
   }
   const massDate = req.body?.mass_date == null ? existing.mass_date : String(req.body.mass_date);
   if (!isValidLiturgicalDate(massDate)) return sendError(res, 400, 'Date de messe invalide.');
-  const selection = req.body?.selection ?? JSON.parse(existing.selection_json || '[]');
+  const previousSelection = JSON.parse(existing.selection_json || '[]');
+  const selection = req.body?.selection ?? previousSelection;
   if (!Array.isArray(selection) || selection.length > 100) return sendError(res, 400, 'La sélection doit contenir au plus 100 chants.');
   let celebrationId = Object.hasOwn(req.body || {}, 'celebration_id') ? req.body.celebration_id : existing.celebration_id;
   if (!celebrationId) {
@@ -1196,7 +1263,7 @@ app.put('/api/preparations/:id', (req, res) => {
   if (celebrationId && !getValidatedCelebration(massDate, celebrationId)) {
     return sendError(res, 400, 'La célébration doit être publiée et correspondre à la date de messe.');
   }
-  const selectionError = validateLiturgicalSelection(massDate, celebrationId, selection);
+  const selectionError = validateLiturgicalSelection(massDate, celebrationId, selection, previousSelection);
   if (selectionError) return sendError(res, 422, selectionError);
   const revision = existing.revision + 1;
   const title = String(req.body?.title ?? existing.title).trim();
@@ -1223,33 +1290,37 @@ async function fetchExternalPdf(url) {
     if (driveMatch) downloadUrl = `https://drive.google.com/uc?export=download&id=${encodeURIComponent(driveMatch[1])}`;
     const response = await fetch(downloadUrl, { redirect: 'follow', signal: AbortSignal.timeout(20000) });
     if (!response.ok) return null;
-    const buffer = Buffer.from(await response.arrayBuffer());
-    if (buffer.length > 25 * 1024 * 1024) return null;
+    if (!response.body) return null;
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of response.body) {
+      size += chunk.length;
+      if (size > 25 * 1024 * 1024) return null;
+      chunks.push(chunk);
+    }
+    const buffer = Buffer.concat(chunks, size);
     return isReadablePdfBuffer(buffer) ? buffer : null;
   } catch {
     return null;
   }
 }
 
-async function validateExport(selection) {
-  const missing = [];
+async function exportPartitions(selection) {
+  const partitions = [];
+  const missingFiles = [];
   for (const item of selection) {
-    const song = db.prepare('SELECT * FROM songs WHERE id = ?').get(item.song_id);
+    const song = db.prepare('SELECT s.*, c.name AS category_name FROM songs s JOIN categories c ON c.id = s.category_id WHERE s.id = ?').get(item.song_id);
     if (!song) {
-      missing.push(`Chant introuvable : ${item.title || item.song_id}`);
+      missingFiles.push(`Chant introuvable : ${item.title || item.song_id}`);
       continue;
     }
-    if (song.pdf_filename) {
-      const pdf = path.join(storageDirectory, song.pdf_filename);
-      if (isReadablePdfFile(pdf)) continue;
-    }
-    if (song.partition_url) {
-      const external = await fetchExternalPdf(song.partition_url);
-      if (external) continue;
-    }
-    missing.push(`Partition PDF absente, illisible ou inaccessible : ${song.title}`);
+    const localPath = song.pdf_filename ? path.join(storageDirectory, song.pdf_filename) : null;
+    const local = localPath && isReadablePdfFile(localPath) ? localPath : null;
+    const remote = !local && song.partition_url ? await fetchExternalPdf(song.partition_url) : null;
+    if (local || remote) partitions.push({ song, local, remote });
+    else missingFiles.push(`Partition PDF absente, illisible ou inaccessible : ${song.title}`);
   }
-  return missing;
+  return { partitions, missingFiles };
 }
 
 function lyricsToDocxParagraphs(lyrics) {
@@ -1267,59 +1338,65 @@ function lyricsToDocxParagraphs(lyrics) {
 app.post('/api/preparations/:id/export', async (req, res) => {
   const row = db.prepare('SELECT * FROM preparations WHERE id = ?').get(req.params.id);
   if (!row) return sendError(res, 404, 'Préparation introuvable.');
-  const selection = JSON.parse(row.selection_json || '[]');
-  const missingFiles = await validateExport(selection);
-  if (missingFiles.length) return sendError(res, 422, 'Export impossible : fichiers requis manquants ou illisibles.', { missing_files: missingFiles });
+  const { partitions, missingFiles } = await exportPartitions(JSON.parse(row.selection_json || '[]'));
+  if (missingFiles.length) {
+    return sendError(res, 422, 'Export impossible : fichiers requis manquants ou illisibles.', { missing_files: missingFiles });
+  }
+  if (res.destroyed) return;
 
   const paragraphs = [
     new Paragraph({ text: `Préparation de messe — ${row.title}`, heading: HeadingLevel.TITLE }),
-    new Paragraph({ text: `Date : ${row.mass_date || 'Non renseignée'}` }),
+    new Paragraph({ text: `Date : ${row.mass_date || 'Non renseignée'}` })
   ];
-  selection.forEach((item, index) => {
-    const song = db.prepare('SELECT s.*, c.name AS category_name FROM songs s JOIN categories c ON c.id = s.category_id WHERE s.id = ?').get(item.song_id);
-    if (!song) return;
+  partitions.forEach(({ song }, index) => {
     const authorLine = song.author ? ` — ${song.author}` : '';
     paragraphs.push(new Paragraph({ text: `${index + 1}. ${song.category_name} — ${song.title}${authorLine}`, heading: HeadingLevel.HEADING_2 }));
     paragraphs.push(...lyricsToDocxParagraphs(song.lyrics));
-  });
-  let docxBuffer;
-  try {
-    const doc = new Document({ sections: [{ children: paragraphs }] });
-    docxBuffer = await Packer.toBuffer(doc);
-  } catch (error) {
-    return sendError(res, 500, `Erreur DOCX : ${error.message}`);
-  }
-
-  const archive = new ZipArchive({ zlib: { level: 9 } });
-  const date = String(row.mass_date || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  const frenchDate = date ? `${date[3]} ${date[2]} ${date[1]}` : 'sans-date';
-  res.setHeader('Content-Type', 'application/zip');
-  res.setHeader('Content-Disposition', `attachment; filename="Messe ${frenchDate}.zip"`);
-  archive.on('error', error => {
-    if (!res.headersSent) sendError(res, 500, `Erreur lors de la génération du ZIP : ${error.message}`);
-    else res.destroy(error);
-  });
-  archive.pipe(res);
-
-  for (let index = 0; index < selection.length; index++) {
-    const item = selection[index];
-    const song = db.prepare('SELECT * FROM songs WHERE id = ?').get(item.song_id);
-    if (!song) continue;
-    const safeTitle = song.title.replace(/[<>:"/\\|?*\u0000-\u001F]/g, '-').trim();
-    if (song.pdf_filename) {
-      const pdf = path.join(storageDirectory, song.pdf_filename);
-      if (isReadablePdfFile(pdf)) archive.file(pdf, { name: `${String(index + 1).padStart(2, '0')} - ${safeTitle}.pdf` });
-    } else if (song.partition_url) {
-      const buffer = await fetchExternalPdf(song.partition_url);
-      if (buffer) archive.append(buffer, { name: `${String(index + 1).padStart(2, '0')} - ${safeTitle}.pdf` });
+    if (song.lyrics?.trim() && song.lyrics_source_url) {
+      paragraphs.push(new Paragraph({ text: `Source des paroles · ${song.lyrics_source_url}` }));
     }
-  }
+  });
+  const docx = await Packer.toBuffer(new Document({ sections: [{ children: paragraphs }] }));
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'chants-export-'));
+  const zipPath = path.join(temp, 'messe.zip');
+  try {
+    const archive = new ZipArchive({ zlib: { level: 1 } });
+    archive.on('warning', error => archive.destroy(error));
+    partitions.forEach(({ song, local, remote }, index) => {
+      const title = song.title.replace(/[<>:"/\\|?*\u0000-\u001F]/g, '-').trim();
+      const name = `${String(index + 1).padStart(2, '0')} - ${title}.pdf`;
+      if (local) archive.file(local, { name });
+      else archive.append(remote, { name });
+    });
+    archive.append(docx, { name: 'Paroles.docx' });
+    await Promise.all([pipeline(archive, fs.createWriteStream(zipPath)), archive.finalize()]);
+    if (res.destroyed) return;
 
-  archive.append(docxBuffer, { name: 'Paroles.docx' });
-  const uniqueSongIds = [...new Set(selection.map(item => item.song_id).filter(Boolean))];
-  const incrementUsage = db.prepare('UPDATE songs SET usage_count = COALESCE(usage_count, 0) + 1 WHERE id = ?');
-  for (const songId of uniqueSongIds) incrementUsage.run(songId);
-  archive.finalize();
+    const date = String(row.mass_date || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const frenchDate = date ? `${date[3]} ${date[2]} ${date[1]}` : 'sans-date';
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="Messe ${frenchDate}.zip"`);
+    res.setHeader('Content-Length', fs.statSync(zipPath).size);
+    await pipeline(fs.createReadStream(zipPath), res);
+
+    const songIds = [...new Set(partitions.map(({ song }) => song.id))];
+    if (songIds.length) {
+      db.prepare(`UPDATE songs SET usage_count = usage_count + 1 WHERE id IN (${songIds.map(() => '?').join(',')})`).run(...songIds);
+    }
+  } catch (error) {
+    if (res.headersSent || res.destroyed) {
+      if (!res.writableFinished) res.destroy(error);
+      if (error.code !== 'ERR_STREAM_PREMATURE_CLOSE') console.error('Échec de l’export ZIP :', error.message);
+    } else {
+      res.removeHeader('Content-Disposition');
+      res.removeHeader('Content-Length');
+      res.removeHeader('Content-Type');
+      sendError(res, 500, 'Impossible de générer le ZIP.');
+    }
+  } finally {
+    fs.rmSync(zipPath, { force: true });
+    fs.rmdirSync(temp);
+  }
 });
 
 app.get('/api/maintenance/backup', requireAdmin, (_req, res) => {
@@ -1345,7 +1422,8 @@ app.post('/api/maintenance/reindex', requireAdmin, (_req, res) => {
   res.json({ ok: true, message: 'Index relationnel vérifié.' });
 });
 
-app.use((error, req, res, _next) => {
+app.use((error, req, res, next) => {
+  if (res.headersSent) return next(error);
   const status = Number(error.status || error.statusCode);
   if (status === 413 || error.code === 'LIMIT_FILE_SIZE') {
     return sendError(res, 413, 'Le fichier dépasse la limite de 25 Mo.');

@@ -27,6 +27,8 @@ Renseigner les paramètres réellement lus par l’application :
 - `NODE_ENV` : `production`.
 - `SESSION_SECRET` : valeur aléatoire privée d’au moins 48 caractères; une valeur longue issue d’un gestionnaire de mots de passe est préférable.
 - `ADMIN_PASSWORD` : mot de passe unique d’au moins 12 caractères pour créer le premier compte. Après création, modifier le mot de passe depuis l’administration; la valeur de cette variable ne réinitialise pas un compte existant.
+- `SITE_PASSWORD` initialise l’accès général avec un mot de passe distinct du mot de passe administrateur, d’au moins 8 caractères.
+- `PORT` est facultatif et vaut 3000 par défaut. Compose et le contrôle de santé Docker suivent cette valeur.
 - `PUBLIC_URL` : URL publique HTTPS réelle, par exemple la forme `https://nom-de-domaine-du-groupe` (remplacer par le domaine réellement configuré). L’application refuse les URL HTTP, locales ou de démonstration en production.
 - `TIMEZONE` : fuseau IANA du groupe, normalement `Europe/Paris`.
 - `PORT` : conserver `3000` dans le conteneur.

@@ -10,19 +10,38 @@ import unzipper from 'unzipper';
 test('les règles et célébrations publiées sont appliquées par les routes et enregistrées', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'chants-messe-http-test-'));
   const previousDataDir = process.env.DATA_DIR;
-  const previousAdminPassword = process.env.ADMIN_PASSWORD;
+  const previous = { ...process.env };
   let server;
   let testPdfFilename;
 
   try {
     process.env.DATA_DIR = dataDir;
     process.env.ADMIN_PASSWORD = 'integration-test-password';
+    process.env.SITE_PASSWORD = 'site-test-password';
+    process.env.NODE_ENV = 'test';
+    process.env.STORAGE_DIR = path.join(dataDir, 'storage');
+    process.env.BACKUP_DIR = path.join(dataDir, 'backups');
     const { app } = await import('../server.js');
     server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');
     const address = server.address();
     const base = `http://127.0.0.1:${address.port}`;
-    const request = (url, options = {}) => fetch(`${base}${url}`, options);
+    let sessionCookie;
+    const request = async (url, options = {}) => {
+      const headers = new Headers(options.headers);
+      if (sessionCookie && !headers.has('cookie')) headers.set('cookie', sessionCookie);
+      const response = await fetch(`${base}${url}`, { ...options, headers });
+      const cookie = response.headers.get('set-cookie');
+      if (cookie) sessionCookie = cookie.split(';', 1)[0];
+      return response;
+    };
+    assert.equal((await request('/api/songs')).status, 401);
+    assert.equal((await request('/api/site/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ password: process.env.SITE_PASSWORD })
+    })).status, 200);
+    assert.equal((await request('/api/admin/songs')).status, 401);
     const login = await request('/api/admin/login', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -62,6 +81,17 @@ test('les règles et célébrations publiées sont appliquées par les routes et
     assert.equal(readPdf.headers.get('x-frame-options'), 'SAMEORIGIN');
     assert.match(readPdf.headers.get('content-security-policy'), /frame-ancestors 'self'/);
     assert.match(Buffer.from(await readPdf.arrayBuffer()).toString('ascii'), /%PDF-/);
+    assert.equal((await fetch(`${base}/api/songs/${song.id}/pdf`)).status, 401);
+    const badReplacement = new FormData();
+    badReplacement.set('pdf', new Blob(['pas un PDF'], { type: 'application/pdf' }), 'fixture.pdf');
+    assert.equal((await request(`/api/songs/${song.id}`, { method: 'PATCH', body: badReplacement })).status, 400);
+    const oldPdf = await request(`/api/songs/${song.id}/pdf`);
+    assert.match(Buffer.from(await oldPdf.arrayBuffer()).toString('ascii'), /fixture/);
+    const newPdf = new FormData();
+    newPdf.set('pdf', new Blob(['%PDF-1.4\nremplacement\n%%EOF\n'], { type: 'application/pdf' }), 'nouvelle.pdf');
+    assert.equal((await request(`/api/songs/${song.id}`, { method: 'PATCH', body: newPdf })).status, 200);
+    const replaced = await request(`/api/songs/${song.id}/pdf`);
+    assert.match(Buffer.from(await replaced.arrayBuffer()).toString('ascii'), /remplacement/);
 
     const invalidAudioSong = await request('/api/songs', {
       method: 'POST',
@@ -143,6 +173,22 @@ test('les règles et célébrations publiées sont appliquées par les routes et
     communion = payload.categories.find(category => category.id === 'communion');
     assert.equal(communion.decision.status, 'incompatible');
 
+    const { db } = await import('../src/database.js');
+    const insert = db.prepare(`
+      INSERT INTO songs (id,title,category_id,pdf_filename,lyrics,liturgical_tags,usage_count,created_at,updated_at)
+      VALUES (?,?,'offertoire','',?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+    `);
+    insert.run('advent-2', 'Zèbre', null, '["advent"]', 0);
+    insert.run('ordinary-2', 'Nuage', null, '["ordinary"]', 500);
+    insert.run('discouraged-2', 'Aube', 'Gloire à Dieu', '["advent"]', 900);
+    insert.run('advent-1', 'Étoile', null, '["advent"]', 1);
+    insert.run('ordinary-1', 'Arbre', null, '[]', 3);
+    const sorted = await (await request('/api/liturgy/selection?date=2026-12-06')).json();
+    const offering = sorted.categories.find(category => category.id === 'offertoire');
+    assert.deepEqual(offering.songs.map(chosen => chosen.title), ['Étoile', 'Zèbre', 'Arbre', 'Nuage', 'Aube']);
+    assert.equal(offering.songs.at(-1).decision.lyricsWarning, 'Déconseillé car contient « Gloire à Dieu »');
+    assert.equal(offering.songs.at(-1).decision.incompatible, false);
+
     const invalidPreparation = await request('/api/preparations', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -219,8 +265,10 @@ test('les règles et célébrations publiées sont appliquées par les routes et
     }
     if (previousDataDir === undefined) delete process.env.DATA_DIR;
     else process.env.DATA_DIR = previousDataDir;
-    if (previousAdminPassword === undefined) delete process.env.ADMIN_PASSWORD;
-    else process.env.ADMIN_PASSWORD = previousAdminPassword;
+    for (const key of ['ADMIN_PASSWORD', 'SITE_PASSWORD', 'NODE_ENV', 'STORAGE_DIR', 'BACKUP_DIR']) {
+      if (previous[key] === undefined) delete process.env[key];
+      else process.env[key] = previous[key];
+    }
     if (testPdfFilename) {
       const storageDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'storage');
       fs.rmSync(path.join(storageDirectory, testPdfFilename), { force: true });

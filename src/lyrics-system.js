@@ -126,7 +126,7 @@ function parseChantsDeMesseDetail(html, fallbackItem = {}) {
       .split(/<\/div>\s*<div[^>]*>/i)
       .map(block => stripHtml(block))
       .filter(Boolean)
-    : [...html.matchAll(/<p>(.*?)<\/p>/gs)].map(match => stripHtml(match[1])).filter(Boolean);
+    : [];
   const title = heading ? stripHtml(heading[1]) : (fallbackItem.title || '');
   const author = authorsMatch ? stripHtml(authorsMatch[1]) : (fallbackItem.author || '');
   const secliReference = fallbackItem.secliReference || extractSecliReference(html);
@@ -148,14 +148,14 @@ function parseChantsDeMesseList(html) {
     if (seen.has(slug)) continue;
     seen.add(slug);
     const body = match[2];
-    const spans = [...body.matchAll(/<span[^>]*class="([^"]*)"[^>]*>([\s\S]*?)<\/span>/g)];
-    const titleSpan = spans.find(([, cls]) => cls.includes('font-serif'))?.[2] || body;
-    const authorSpan = spans.find(([, cls]) => cls.includes('text-muted'))?.[2] || '';
-    const excerptSpan = body.match(/<span[^>]*class="[^"]*chant-excerpt[^"]*"[^>]*>([\s\S]*?)<\/span>\s*<\/span>/s)?.[1] || '';
+    const titleSpan = body.match(/<span\b[^>]*class="[^"]*\bfont-serif\b[^"]*"[^>]*>([\s\S]*?)<\/span>/i)?.[1];
+    if (!titleSpan) continue;
+    const authorSpan = body.match(/<span\b[^>]*class="[^"]*\btext-muted\b[^"]*"[^>]*>([\s\S]*?)<\/span>/i)?.[1] || '';
+    const excerptSpan = body.match(/<span\b[^>]*class="[^"]*\bchant-excerpt\b[^"]*"[^>]*>([\s\S]*?)<\/span>/i)?.[1] || '';
     items.push({
       slug,
-      title: stripHtml(titleSpan),
-      author: stripHtml(authorSpan),
+      title: stripHtml(titleSpan).replace(/\s+/g, ' '),
+      author: stripHtml(authorSpan).replace(/\s+/g, ' '),
       secliReference: extractSecliReference(excerptSpan),
       excerpt: stripHtml(excerptSpan),
       url: `https://chantsdemesse.fr${slug}`,
@@ -187,6 +187,7 @@ function extractSecliReference(value) {
 async function fetchText(url, timeout = 10000) {
   const response = await fetch(url, {
     headers: { 'User-Agent': 'Application-Chants-Messe/1.0 (lyrics recovery)' },
+    redirect: 'error',
     signal: AbortSignal.timeout(timeout)
   });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -199,7 +200,6 @@ export class LyricsSystem {
     this.timer = null;
     this.running = false;
     this.scrolleurIndex = null;
-    this.dmIndex = null;
   }
 
   start() {
@@ -223,10 +223,10 @@ export class LyricsSystem {
   }
 
   async loadScrolleur() {
-    if (this.scrolleurIndex) return this.scrolleurIndex;
+    if (this.scrolleurIndex?.expires > Date.now()) return this.scrolleurIndex.items;
     const raw = await fetchText('https://raw.githubusercontent.com/clementh44/scrolleur-chanteur/master/src/chants.json', 15000);
     const songs = JSON.parse(raw);
-    this.scrolleurIndex = songs.map(item => ({
+    const items = songs.map(item => ({
       title: item.title,
       titleKey: normalize(item.title),
       author: item.writer || item.publisher || '',
@@ -238,168 +238,142 @@ export class LyricsSystem {
       url: `https://github.com/clementh44/scrolleur-chanteur`,
       provider: 'Scrolleur Chanteur'
     }));
-    return this.scrolleurIndex;
+    this.scrolleurIndex = { items, expires: Date.now() + 24 * 60 * 60 * 1000 };
+    return items;
   }
 
-  async loadChantsDeMesse(query = '') {
-    if (query) {
-      const html = await fetchText(`https://chantsdemesse.fr/chants?q=${encodeURIComponent(query)}`, 12000);
-      return parseChantsDeMesseList(html);
+  async loadChantsDeMesse(query) {
+    const html = await fetchText('https://chantsdemesse.fr/chants?q=' + encodeURIComponent(query), 12000);
+    const items = parseChantsDeMesseList(html);
+    if (!items.length && !/aucun (?:chant|résultat)|0 chants? trouvé/i.test(html)) {
+      throw new Error('Format du catalogue non reconnu.');
     }
-    if (this.dmIndex) return this.dmIndex;
-    const index = [];
-    for (let page = 1; page <= 95; page++) {
-      const html = await fetchText(`https://chantsdemesse.fr/chants?page=${page}`, 15000);
-      const pageItems = parseChantsDeMesseList(html);
-      if (!pageItems.length) break;
-      index.push(...pageItems);
-      if (page % 10 === 0) await new Promise(resolve => setTimeout(resolve, 300));
-    }
-    this.dmIndex = index;
-    return index;
+    return items;
   }
 
-  async searchYouTube(title, author = '') {
-    const query = [title, author, 'chant'].filter(Boolean).join(' ');
-    const html = await fetchText(`https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`, 10000);
-    const videos = [];
-    const seen = new Set();
-    for (const match of html.matchAll(/"videoRenderer":\{"videoId":"([A-Za-z0-9_-]{11})".*?"title":\{"runs":\[\{"text":"([^"]+)"/g)) {
-      const id = match[1];
-      if (seen.has(id)) continue;
-      seen.add(id);
-      videos.push({
-        videoId: id,
-        title: match[2].replace(/\\u0026/g, '&').replace(/\\"/g, '"'),
-        url: `https://www.youtube.com/watch?v=${id}`
-      });
-      if (videos.length >= 5) break;
-    }
-    return videos;
+  async searchYouTube(title, author) {
+    const key = process.env.YOUTUBE_API_KEY;
+    if (!key) return [];
+    const params = new URLSearchParams({
+      key, part: 'snippet', type: 'video', maxResults: '5',
+      q: [title, author, 'chant'].filter(Boolean).join(' ')
+    });
+    const data = JSON.parse(await fetchText('https://www.googleapis.com/youtube/v3/search?' + params));
+    return data.items.filter(item => /^[A-Za-z0-9_-]{11}$/.test(item.id?.videoId)).map(item => ({
+      title: stripHtml(item.snippet.title),
+      channel: stripHtml(item.snippet.channelTitle),
+      url: 'https://www.youtube.com/watch?v=' + item.id.videoId
+    }));
   }
 
   async searchReference(title, author = '', secliReference = '') {
-    const song = { title, author, secli_reference: secliReference };
-    const matches = [];
-    const providerErrors = [];
-    let youtubeVideos = [];
-    try {
-      youtubeVideos = await this.searchYouTube(title, author);
-    } catch (error) {
-      providerErrors.push({ provider: 'YouTube', message: error.message });
-    }
-    const bestYoutube = youtubeVideos[0]?.url || '';
-    try {
-      const scrolleur = await this.loadScrolleur();
-      for (const item of scrolleur) {
-        const match = scoreLyricsMatch(song, item);
-        if (match.score < 45 || !item.lyrics) continue;
-        matches.push({
-          title: item.title,
-          author: item.author || '',
-          secliReference: item.secliReference || '',
-          lyrics: item.lyrics,
-          youtubeUrl: bestYoutube,
-          source: item.provider,
-          sourceUrl: item.url,
-          confidence: match.score,
-          reason: match.reason,
-          highConfidence: match.highConfidence
-        });
-      }
-    } catch (error) {
-      providerErrors.push({ provider: 'Scrolleur Chanteur', message: error.message });
-    }
-    try {
-      const dm = await this.loadChantsDeMesse(title);
-      const candidates = dm.map(item => ({ item, match: scoreLyricsMatch(song, item) }))
-        .filter(({ match }) => match.score >= 45)
-        .sort((left, right) => right.match.score - left.match.score)
-        .slice(0, 5);
-      for (const { item } of candidates) {
-        const html = await fetchText(item.url, 12000);
-        const detail = parseChantsDeMesseDetail(html, item);
-        const match = scoreLyricsMatch(song, { ...item, ...detail });
-        matches.push({
-          title: detail.title || item.title,
-          author: detail.author || item.author || '',
-          secliReference: detail.secliReference,
-          lyrics: detail.lyrics || '',
-          youtubeUrl: detail.youtubeUrl || bestYoutube,
-          source: 'Chants de Messe',
-          sourceUrl: item.url,
-          confidence: match.score,
-          reason: match.reason,
-          highConfidence: match.highConfidence
-        });
-      }
-    } catch (error) {
-      providerErrors.push({ provider: 'Chants de Messe', message: error.message });
-    }
-    const unique = new Map();
-    for (const match of matches) {
-      const matchKey = `${normalize(match.title)}|${normalize(match.author)}|${normalize(match.lyrics)}`;
-      if (!unique.has(matchKey)) unique.set(matchKey, match);
-    }
+    const [lyrics, videos] = await Promise.allSettled([
+      this.resolveCandidates({ title, author, secli_reference: secliReference }, { metadata: true }),
+      this.searchYouTube(title, author)
+    ]);
+    if (lyrics.status === 'rejected') throw lyrics.reason;
+    const { candidates, providerErrors, providers } = lyrics.value;
+    const authorized = providers.some(provider => provider.status === 'configured');
+    const withLyrics = candidates.filter(item => item.lyrics);
+    const status = providerErrors.length ? 'temporary-error'
+      : !authorized ? 'source-unconfigured'
+      : !withLyrics.length ? 'not-found'
+      : !withLyrics[0].highConfidence || (withLyrics[1] && withLyrics[0].score - withLyrics[1].score < 10)
+        ? 'ambiguous' : 'matched';
     return {
-      matches: [...unique.values()].sort((a, b) => b.confidence - a.confidence),
-      youtubeVideos,
-      providerErrors,
-      providers: this.providerStatus()
+      status,
+      matches: candidates.map(item => ({
+        title: item.title,
+        author: item.author,
+        secliReference: item.secliReference,
+        lyrics: item.lyrics,
+        youtubeUrl: item.youtubeUrl,
+        source: item.provider,
+        sourceUrl: item.url,
+        confidence: item.score,
+        reason: item.reason,
+        highConfidence: item.highConfidence
+      })),
+      youtubeVideos: videos.status === 'fulfilled' ? videos.value : [],
+      youtubeConfigured: Boolean(process.env.YOUTUBE_API_KEY),
+      providerErrors: videos.status === 'rejected'
+        ? [...providerErrors, { provider: 'YouTube', message: videos.reason.message }]
+        : providerErrors,
+      providers
     };
   }
 
   providerStatus() {
+    const authorized = new Set((process.env.AUTHORIZED_LYRICS_PROVIDERS || '').split(',').map(value => value.trim()));
     return [
-      { name: 'Scrolleur Chanteur', automated: true, status: 'configured' },
-      { name: 'Chants de Messe', automated: true, status: 'configured' },
-      {
-        name: 'BibleSlide',
-        automated: false,
-        status: 'unconfigured',
-        reason: 'Le catalogue/API exact n’est pas identifié; aucune requête n’est envoyée.'
-      }
+      { name: 'Chants de Messe', status: authorized.has('chants-de-messe') ? 'configured' : 'metadata-only' },
+      { name: 'Scrolleur Chanteur', status: authorized.has('scrolleur-chanteur') ? 'configured' : 'unconfigured' }
     ];
   }
 
-  async resolveCandidates(song) {
-    const candidates = [];
+  async resolveCandidates(song, { metadata = false } = {}) {
+    const providers = this.providerStatus();
+    const enabled = name => providers.some(provider => provider.name === name && provider.status === 'configured');
+    const keyParts = [song.title, song.author, song.secli_reference].map(value => String(value || '').trim().toLowerCase());
+    const key = 'reference-v4:' + JSON.stringify([keyParts, providers, metadata]);
+    const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const cached = db.prepare('SELECT payload FROM lyrics_lookup_cache WHERE key=? AND fetched_at>=?').get(key, cutoff);
+    if (cached) {
+      try { return JSON.parse(cached.payload); } catch { /* Refresh an unreadable entry. */ }
+    }
+
     const providerErrors = [];
-    try {
-      const scrolleur = await this.loadScrolleur();
-      for (const item of scrolleur) {
-        const match = scoreLyricsMatch(song, item);
-        if (!item.lyrics || match.score < 45) continue;
-        candidates.push({ ...item, ...match });
+    const collect = async (provider, lookup) => {
+      try {
+        return await lookup();
+      } catch (error) {
+        providerErrors.push({ provider, message: error.message });
+        return [];
       }
-    } catch (error) {
-      this.recordAttempt(song.id, 'temporary-error', 'Scrolleur Chanteur', error.message);
-      providerErrors.push({ provider: 'Scrolleur Chanteur', message: error.message });
+    };
+    const [scrolleur, catalog] = await Promise.all([
+      enabled('Scrolleur Chanteur') ? collect('Scrolleur Chanteur', () => this.loadScrolleur()) : [],
+      (metadata || enabled('Chants de Messe'))
+        ? collect('Chants de Messe', async () => {
+          const queries = [...new Set([song.title, song.secli_reference].filter(Boolean))];
+          const listings = (await Promise.all(queries.map(query => this.loadChantsDeMesse(query)))).flat();
+          const unique = [...new Map(listings.map(item => [item.url, item])).values()];
+          const possible = unique
+            .map(item => ({ item, match: scoreLyricsMatch(song, item) }))
+            .filter(({ match }) => match.score >= 45 || Boolean(song.secli_reference))
+            .sort((left, right) => right.match.score - left.match.score)
+            .slice(0, 5);
+          return Promise.all(possible.map(async ({ item }) => {
+            if (!enabled('Chants de Messe')) return item;
+            const [detail] = await collect('Chants de Messe', async () => [
+              parseChantsDeMesseDetail(await fetchText(item.url, 12000), item)
+            ]);
+            return detail ? { ...item, ...detail } : item;
+          }));
+        }) : []
+    ]);
+    const ranked = [...scrolleur, ...catalog]
+      .map(item => ({ ...item, ...scoreLyricsMatch(song, item) }))
+      .filter(item => item.score >= 45 && (metadata || item.lyrics))
+      .sort((left, right) => right.score - left.score || Number(Boolean(right.lyrics)) - Number(Boolean(left.lyrics)));
+    const seen = new Set();
+    const candidates = ranked.filter(item => {
+      const identity = JSON.stringify([normalize(item.title), normalize(item.author), normalize(item.lyrics)]);
+      if (seen.has(identity)) return false;
+      seen.add(identity);
+      return true;
+    }).slice(0, 10).map(item => ({
+      ...this.serializeCandidate(item), secliExact: item.secliExact, youtubeUrl: item.youtubeUrl || ''
+    }));
+
+    const result = { candidates, providerErrors, providers };
+    if (!providerErrors.length) {
+      const now = new Date().toISOString();
+      db.prepare('DELETE FROM lyrics_lookup_cache WHERE fetched_at < ?').run(cutoff);
+      db.prepare('INSERT OR REPLACE INTO lyrics_lookup_cache (key, payload, fetched_at) VALUES (?, ?, ?)')
+        .run(key, JSON.stringify(result), now);
     }
-    try {
-      const dm = await this.loadChantsDeMesse();
-      const possibleMatches = dm.map(item => ({ item, match: scoreLyricsMatch(song, item) }))
-        .filter(({ match }) => match.score >= 45)
-        .sort((left, right) => right.match.score - left.match.score)
-        .slice(0, 5);
-      for (const { item, match } of possibleMatches) {
-        let html;
-        try {
-          html = await fetchText(item.url, 12000);
-        } catch (error) {
-          this.recordAttempt(song.id, 'temporary-error', 'Chants de Messe', error.message, item.url);
-          providerErrors.push({ provider: 'Chants de Messe', message: error.message, url: item.url });
-          continue;
-        }
-        const detail = parseChantsDeMesseDetail(html, item);
-        const enrichedItem = { ...item, title: detail.title || item.title, author: detail.author || item.author, secliReference: detail.secliReference };
-        if (detail.lyrics) candidates.push({ ...enrichedItem, lyrics: detail.lyrics, ...scoreLyricsMatch(song, enrichedItem) });
-      }
-    } catch (error) {
-      this.recordAttempt(song.id, 'temporary-error', 'Chants de Messe', error.message);
-      providerErrors.push({ provider: 'Chants de Messe', message: error.message });
-    }
-    return { candidates, providerErrors, providers: this.providerStatus() };
+    return result;
   }
 
   recordAttempt(songId, status, provider, detail, candidateUrl = null) {
@@ -472,7 +446,7 @@ export class LyricsSystem {
       const bestCandidates = rankedCandidates.filter(candidate => candidate.score === bestScore);
       const canAutoImport = bestCandidates.length === 1 &&
         bestCandidates[0].highConfidence &&
-        !unavailable.length;
+        (!rankedCandidates[1] || bestScore - rankedCandidates[1].score >= 10);
       if (!canAutoImport) {
         const status = bestCandidates.length > 1 ? 'ambiguous' : 'awaiting-review';
         const detail = unavailable.length

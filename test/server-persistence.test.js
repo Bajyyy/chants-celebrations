@@ -31,7 +31,8 @@ function launchServer(port, directories) {
       STORAGE_DIR: directories.storage,
       BACKUP_DIR: directories.backups,
       SESSION_SECRET: 'session-persistence-test-secret-0123456789',
-      ADMIN_PASSWORD: 'integration-test-password'
+      ADMIN_PASSWORD: 'integration-test-password',
+      SITE_PASSWORD: 'site-test-password'
     },
     stdio: ['ignore', 'ignore', 'pipe']
   });
@@ -74,7 +75,22 @@ test('le démarrage, l’authentification, les fichiers et les sessions persiste
     child = launchServer(port, directories);
     await waitForServer(child, `${base}/api/health`);
 
-    const request = (url, options = {}) => fetch(`${base}${url}`, options);
+    let sessionCookie;
+    const request = async (url, options = {}) => {
+      const headers = new Headers(options.headers);
+      if (sessionCookie && !headers.has('cookie')) headers.set('cookie', sessionCookie);
+      const response = await fetch(`${base}${url}`, { ...options, headers });
+      const cookie = response.headers.get('set-cookie');
+      if (cookie) sessionCookie = cookie.split(';', 1)[0];
+      return response;
+    };
+    assert.equal((await request('/api/songs')).status, 401);
+    assert.equal((await request('/api/site/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ password: 'site-test-password' })
+    })).status, 200);
+    assert.equal((await request('/api/admin/songs')).status, 401);
     assert.equal((await request('/api/admin/songs')).status, 401);
     const forgedOrigin = await request('/api/admin/login', {
       method: 'POST',
@@ -183,6 +199,7 @@ test('le démarrage, l’authentification, les fichiers et les sessions persiste
       .some(item => item.id === song.id && item.has_partition === false), true);
     const blockedExport = await afterRestart(`/api/preparations/${preparation.id}/export`, { method: 'POST' });
     assert.equal(blockedExport.status, 422);
+    assert.equal((await (await afterRestart(`/api/songs/${song.id}`)).json()).usage_count, 1);
 
     const addedCategory = await afterRestart('/api/categories', {
       method: 'POST',
@@ -206,7 +223,7 @@ test('le démarrage, l’authentification, les fichiers et les sessions persiste
     const changedPassword = await afterRestart('/api/admin/password', {
       method: 'POST',
       headers: { 'content-type': 'application/json', cookie },
-      body: JSON.stringify({ password: 'changed-integration-test-password' })
+      body: JSON.stringify({ current_password: 'integration-test-password', password: 'changed-integration-test-password' })
     });
     assert.equal(changedPassword.status, 200);
     assert.equal((await (await afterRestart('/api/admin/session', { headers: { cookie } })).json()).authenticated, false);
@@ -216,6 +233,25 @@ test('le démarrage, l’authentification, les fichiers et les sessions persiste
       body: JSON.stringify({ password: 'changed-integration-test-password' })
     });
     assert.equal(newLogin.status, 200);
+    const rotated = await afterRestart('/api/admin/site-password', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ current_password: 'changed-integration-test-password', password: 'rotated-site-test-password' })
+    });
+    assert.equal(rotated.status, 200);
+    assert.equal((await afterRestart('/api/categories', { headers: { cookie } })).status, 401);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const failedLogin = await afterRestart('/api/site/login', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ password: 'site-test-password' })
+      });
+      assert.equal(failedLogin.status, 401);
+    }
+    const limited = await afterRestart('/api/site/login', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ password: 'rotated-site-test-password' })
+    });
+    assert.equal(limited.status, 429);
   } finally {
     if (child) await stopServer(child);
     fs.rmSync(root, { recursive: true, force: true });

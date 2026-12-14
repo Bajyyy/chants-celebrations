@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+process.env.AUTHORIZED_LYRICS_PROVIDERS = '';
 const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'chants-messe-lyrics-test-'));
 process.env.DATA_DIR = dataDirectory;
 process.env.NODE_ENV = 'test';
@@ -77,7 +78,7 @@ test('extrait une référence SECLI d’une fiche source avant de comparer les p
   }];
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response(
-    '<h1>Titre différent</h1><p>Paroles du chant.</p><p>Référence SECLI : A 123-1</p>',
+    '<h1>Titre différent</h1><div data-lyrics><p>Paroles du chant.</p></div><p>Référence SECLI : A 123-1</p>',
     { status: 200 }
   );
   try {
@@ -89,6 +90,35 @@ test('extrait une référence SECLI d’une fiche source avant de comparer les p
     });
     assert.equal(result.candidates[0].secliReference, 'A123-1');
     assert.equal(result.candidates[0].secliExact, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('analyse les champs du catalogue imbriqué et réutilise le cache des recherches abouties', async () => {
+  const title = 'Titre du catalogue de test';
+  const originalFetch = globalThis.fetch;
+  let requests = 0;
+  globalThis.fetch = async url => {
+    requests++;
+    if (new URL(url).pathname === '/chants') {
+      return new Response(`<a href="/chants/catalogue-test" class="chant-row group">
+        <span class="min-w-0"><span class="block font-serif">${title}</span>
+        <span class="block text-muted">Auteur du catalogue</span><span class="chant-excerpt">Extrait</span></span></a>`);
+    }
+    return new Response(`<h1>${title}</h1><p>Texte éditorial</p>
+      <div class="chant-content" data-lyrics><div>Premier couplet<br>Seconde ligne</div><div>Refrain</div></div>`);
+  };
+  const system = new LyricsSystem();
+  system.providerStatus = () => [{ name: 'Chants de Messe', status: 'configured' }];
+  try {
+    const first = await system.searchReference(title, 'Auteur du catalogue');
+    assert.equal(first.status, 'matched');
+    assert.equal(first.matches[0].author, 'Auteur du catalogue');
+    assert.equal(first.matches[0].lyrics, 'Premier couplet\nSeconde ligne\n\nRefrain');
+    assert.equal(first.matches[0].sourceUrl, 'https://chantsdemesse.fr/chants/catalogue-test');
+    assert.deepEqual(await system.searchReference(title, 'Auteur du catalogue'), first);
+    assert.equal(requests, 2);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -110,7 +140,7 @@ test('ne classe pas une panne des fournisseurs comme une absence de paroles', as
   assert.match(task.detail, /Timeout/);
 });
 
-test('classe sans résultat comme introuvable uniquement si les trois sources sont configurées', async () => {
+test('classe sans résultat comme introuvable lorsque les sources ont répondu', async () => {
   const songId = createSong({ title: 'Aucune correspondance' });
   const taskId = createTask(songId);
   const system = configuredSystem();
@@ -136,7 +166,7 @@ test('signale une source non configurée au lieu de déclarer les paroles introu
 
   const task = db.prepare('SELECT result_status,detail FROM lyrics_lookup_tasks WHERE id=?').get(taskId);
   assert.equal(task.result_status, 'source-unconfigured');
-  assert.match(task.detail, /BibleSlide/);
+  assert.match(task.detail, /Scrolleur Chanteur/);
 });
 
 test('envoie une correspondance incertaine en validation sans remplir la fiche', async () => {

@@ -1,12 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  analyzeLyricsForContext,
   evaluateSelection,
   getEasterSunday,
   getLiturgicalContext,
   isRequiredCategory,
   isValidLiturgicalDate
 } from '../src/liturgy.js';
+
+test('les expressions déconseillées sont contextuelles et la sélection reste autorisée', () => {
+  const lyrics = 'GLOIRE, à Dieu ! Gloria. Alléluia !';
+  const advent = getLiturgicalContext('2026-12-06');
+  const lent = getLiturgicalContext('2026-03-08');
+  const easter = getLiturgicalContext('2026-04-05');
+  assert.deepEqual(analyzeLyricsForContext(advent, lyrics), ['Gloire à Dieu', 'Gloria']);
+  assert.deepEqual(analyzeLyricsForContext(lent, lyrics), ['Gloire à Dieu', 'Gloria', 'Alléluia']);
+  assert.deepEqual(analyzeLyricsForContext(easter, lyrics), []);
+  const decision = evaluateSelection(lent, [], { categoryId: 'chant-entree', songId: 'test', songLyrics: lyrics });
+  assert.equal(decision.status, 'discouraged');
+  assert.equal(decision.incompatible, false);
+  assert.match(decision.lyricsWarning, /Déconseillé car contient « Gloire à Dieu »/);
+  assert.deepEqual(analyzeLyricsForContext(lent, 'alléluiatique et gloriam'), []);
+});
 
 test('les dates représentatives de 2026 sont classées dans le calendrier français', () => {
   const firstAdvent = getLiturgicalContext('2026-11-29');

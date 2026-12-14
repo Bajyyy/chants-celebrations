@@ -58,7 +58,9 @@ Après confirmation explicite des droits le 13 décembre 2026, 86 sources Excel 
 
 `PDF_DUPLICATES_REPORT.md` et `.json` regroupent les PDF par SHA-256. Les doublons préexistants sont conservés; un nouveau téléchargement identique à un PDF déjà présent est signalé sans écraser l’ancien fichier.
 
-La récupération des paroles utilise une file persistante `lyrics_lookup_tasks`, un historique `lyrics_lookup_attempts` et un cache `lyrics_lookup_cache`. Scrolleur Chanteur et Chants de Messe disposent de connecteurs; BibleSlide reste non configuré car son catalogue/API exact n’est pas identifié. Le worker est désactivé par défaut et ne démarre qu’avec `LYRICS_AUTOMATION=1` et lorsque tous les fournisseurs déclarés sont configurés. Il ne faut pas activer de récupération massive avant configuration et vérification des sources.
+La recherche `GET /api/admin/song-reference-search` est déclenchée depuis le formulaire de chant. Le résolveur partage l’extraction et le classement entre la recherche interactive et les traitements des anciennes propositions. Les résultats complets du catalogue sont mis en cache 24 heures dans `lyrics_lookup_cache`. Le titre, l’auteur, la référence SECLI et la configuration des sources déterminent la clé. Les erreurs temporaires ne sont pas mises en cache. En l’absence de clé YouTube Data API, le formulaire fournit un lien de recherche externe.
+
+Le serveur ne lance aucun traitement de récupération en arrière-plan. Les tables historiques `lyrics_lookup_tasks` et `lyrics_lookup_attempts` restent disponibles. La configuration `AUTHORIZED_LYRICS_PROVIDERS` détermine quelles sources peuvent fournir des paroles et quelles anciennes propositions peuvent être acceptées. Chants de Messe fournit aussi les métadonnées publiques du catalogue. BibleSlide n’a pas de connecteur.
 
 Les rapprochements normalisent les accents et la ponctuation, prennent en compte les variantes de titres, les auteurs et les références SECLI lorsqu’elles sont fournies par la fiche ou la source. Une panne fournisseur devient une erreur temporaire avec reprise exponentielle, jamais un résultat « introuvable ». Les résultats faibles ou ambigus restent en file de validation; l’acceptation admin n’écrit que si les paroles sont encore vides.
 
@@ -104,7 +106,13 @@ Le remplacement du conteneur conserve la base et les partitions. Les archives so
 
 `scripts/restore.js` valide les chemins ZIP, tailles, manifestes, empreintes, signatures PDF et intégrité SQLite avant restauration. Il prépare la base dans `data/` et les partitions dans `storage/`, c’est-à-dire sur les mêmes volumes que leurs destinations, puis remplace leurs contenus avec une sauvegarde de sécurité préalable. Cette organisation évite un renommage entre volumes Docker distincts. La restauration fonctionne également dans des répertoires neufs.
 
-La suite automatisée comporte 26 tests. La configuration Compose et le build Docker sont vérifiés localement. Un démarrage de l’application a aussi été testé sur une base isolée puis sur la base mise à jour; les 251 routes PDF ont répondu par un fichier PDF local ou une redirection vers l’URL source exacte. La configuration Container Station, les permissions et le proxy HTTPS restent à valider sur le NAS.
+Le serveur sauvegarde la base et les partitions avant toute migration en attente sur une installation existante. La migration 13 réunit les références sous `kyrie` et ajoute `usage_count`. Une préparation antérieure qui contenait un chant de chaque ancienne catégorie conserve ses choix. La migration 14 garantit la présence de `liturgical_rules.celebration_id` pour les bases plus anciennes.
+
+L’export assemble le ZIP dans un fichier temporaire avant d’envoyer les en-têtes HTTP. Les partitions distantes sont téléchargées et validées une fois par entrée. Le serveur incrémente les compteurs dans une seule écriture après l’envoi complet et ferme la réponse en cas de rupture de flux. Un téléchargement complet désigne la fin du transfert observée par le serveur.
+
+Les sessions générales et administrateur sont validées séparément. Chaque session a une durée fixe de huit heures, et les lectures seules ne réécrivent pas SQLite. Les sessions sont liées à la version des identifiants, ce qui permet d’invalider les accès concernés lors des rotations. En production, utiliser un proxy HTTPS de confiance et renseigner l’origine exacte dans `PUBLIC_URL`. Le contrôle d’état Docker interroge le port de `PORT` et conserve 3000 comme valeur par défaut.
+
+Les résultats de la recette locale sont consignés dans [le rapport de validation](./FINAL_VALIDATION.md).
 
 ## Déploiement
 
