@@ -1,5 +1,12 @@
 # Changelog
 
+## 15/12/2026 — Nettoyage et organisation du code
+
+- Regroupe l’administration, les ressources des chants et les contrôles de préparation dans des fichiers dédiés.
+- Évite les lectures de PDF pour le contexte liturgique et l’enregistrement d’une préparation. Vérifie chaque partition une seule fois par liste.
+- Retire les maquettes, les rapports d’opérations terminées et les ressources visuelles inutilisées. L’historique Git conserve ces fichiers.
+- Documente la configuration et ajoute une carte du projet pour les personnes qui découvrent le code.
+
 ## 13/12/2026 — Fiabilisation de la récupération des paroles
 
 - Améliore le rapprochement avec accents, ponctuation, variantes de titres, auteurs et références SECLI, y compris les références extraites des fiches de source.

@@ -11,7 +11,7 @@ function ruleForStatus(decision, status) {
   return decision?.rules?.find(rule => rule.status === status);
 }
 
-export function liturgicalContextPhrase(context, decision) {
+function liturgicalContextPhrase(context, decision) {
   const rule = ruleForStatus(decision, decision?.status);
   const scope = rule?.scope || '';
 

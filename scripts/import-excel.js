@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { pipeline } from 'node:stream/promises';
 import { createWriteStream } from 'node:fs';
 import unzipper from 'unzipper';
+import { normalize as normalizeText, cellText, cellHyperlink, columnNumber } from './excel-sources.js';
 import { sourceMarkerToTags } from '../src/liturgical-tags.js';
 
 const scriptPath = fileURLToPath(import.meta.url);
@@ -87,35 +88,6 @@ const folderHints = new Map([
   ['priere scoute', '16'],
   ['promesse scoute', '16']
 ]);
-
-function normalizeText(value) {
-  return String(value ?? '')
-    .replace(/\u0153/gi, 'oe')
-    .replace(/\u00e6/gi, 'ae')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim()
-    .replace(/\s+/g, ' ');
-}
-
-function cellText(cell) {
-  return String(cell?.text ?? '').replace(/\s+/g, ' ').trim();
-}
-
-function cellHyperlink(cell) {
-  const value = cell?.value;
-  return cell?.hyperlink || (value && typeof value === 'object' ? value.hyperlink : null) || null;
-}
-
-function columnNumber(letters) {
-  let number = 0;
-  for (const letter of letters) {
-    number = number * 26 + letter.charCodeAt(0) - 64;
-  }
-  return number;
-}
 
 function parseCategoryBlocks(worksheet) {
   const merges = worksheet.model.merges || [];
@@ -536,27 +508,6 @@ function matchRecords(workbookData, archiveData) {
     }));
 
   return { ...issues, matchedArchivePaths, identicalPdfGroups, unmatchedPdfEntries };
-}
-
-function duplicateSourceGroups(records) {
-  const groups = new Map();
-  for (const record of records) {
-    const key = `${record.sheet}|${record.categoryKey}|${normalizeText(record.title)}`;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(record);
-  }
-  return [...groups.values()]
-    .filter(group => group.length > 1)
-    .map(group => ({
-      sheet: group[0].sheet,
-      category: group[0].sourceCategory,
-      title: group[0].title,
-      rows: group.map(record => ({
-        row: record.row,
-        marker: record.marker,
-        pdfReferencePresent: Boolean(record.pdfReference)
-      }))
-    }));
 }
 
 function summarize(report) {

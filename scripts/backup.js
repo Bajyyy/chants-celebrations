@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { ZipArchive } from 'archiver';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const backupName = () => `chants-messe-backup-${new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')}.zip`;
+export const backupName = (date = new Date()) => `chants-messe-backup-${date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')}.zip`;
 
 function listStorageFiles(directory, relative = '') {
   if (!fs.existsSync(directory)) return [];

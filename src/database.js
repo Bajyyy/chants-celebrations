@@ -6,14 +6,14 @@ import { fileURLToPath } from 'node:url';
 import { normalizeLiturgicalTags } from './liturgical-tags.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const dataDir = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(__dirname, '..', 'data');
-const dbFile = path.join(dataDir, 'application.sqlite');
+export const dataDirectory = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(__dirname, '..', 'data');
+const dbFile = path.join(dataDirectory, 'application.sqlite');
 
 let rawDb;
 let sqlite;
 
 function save() {
-  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(dataDirectory, { recursive: true });
   const temporaryFile = `${dbFile}.${process.pid}.tmp`;
   fs.writeFileSync(temporaryFile, Buffer.from(rawDb.export()));
   try {
@@ -74,7 +74,7 @@ export const db = {
 };
 
 export async function createDatabase({ beforeMigration } = {}) {
-  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(dataDirectory, { recursive: true });
   sqlite = await initSqlJs();
   if (fs.existsSync(dbFile)) {
     rawDb = new sqlite.Database(fs.readFileSync(dbFile));

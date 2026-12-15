@@ -244,32 +244,9 @@ async function publisherSearchPage(query) {
 }
 
 export class LyricsSystem {
-  constructor({ intervalMs = 60_000 } = {}) {
-    this.intervalMs = intervalMs;
-    this.timer = null;
-    this.running = false;
+  constructor() {
     this.scrolleurIndex = null;
     this.publisherCache = new Map();
-  }
-
-  start() {
-    const missing = db.prepare("SELECT id FROM songs WHERE active=1 AND (lyrics IS NULL OR trim(lyrics)='')")
-      .all();
-    const now = new Date().toISOString();
-    for (const song of missing) {
-      db.prepare(`
-        INSERT OR IGNORE INTO lyrics_lookup_tasks
-        (id,song_id,state,attempts,next_run_at,result_status,created_at,updated_at)
-        VALUES (?, ?, 'pending', 0, NULL, NULL, ?, ?)
-      `).run(crypto.randomUUID(), song.id, now, now);
-    }
-    if (!this.timer) this.timer = setInterval(() => this.processNext(), this.intervalMs);
-    setTimeout(() => this.processNext(), 1000);
-  }
-
-  stop() {
-    if (this.timer) clearInterval(this.timer);
-    this.timer = null;
   }
 
   async loadScrolleur() {
@@ -278,9 +255,7 @@ export class LyricsSystem {
     const songs = JSON.parse(raw);
     const items = songs.map(item => ({
       title: item.title,
-      titleKey: normalize(item.title),
       author: item.writer || '',
-      authorKey: normalize(item.writer || ''),
       secliReference: item.secliReference || item.secli || item.secli_code || item.reference || '',
       lyrics: Array.isArray(item.lyrics)
         ? item.lyrics.map(line => stripHtml(line.text)).join('\n\n')
@@ -519,29 +494,6 @@ export class LyricsSystem {
       (id,song_id,status,provider,candidate_url,detail,attempted_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)
     `).run(crypto.randomUUID(), songId, status, provider, candidateUrl, detail.slice(0, 2000), new Date().toISOString());
-  }
-
-  async processNext() {
-    if (this.running) return;
-    this.running = true;
-    try {
-      const tasks = db.prepare(`
-        SELECT t.*, s.title, s.author, s.lyrics, s.secli_reference
-        FROM lyrics_lookup_tasks t
-        JOIN songs s ON s.id=t.song_id
-        WHERE t.state IN ('pending','retry')
-          AND s.active=1
-          AND (t.next_run_at IS NULL OR t.next_run_at<=?)
-          AND (s.lyrics IS NULL OR trim(s.lyrics)='')
-        ORDER BY t.created_at
-        LIMIT 3
-      `).all(new Date().toISOString());
-      for (const task of tasks) {
-        await this.processTask(task);
-      }
-    } finally {
-      this.running = false;
-    }
   }
 
   async processTask(task) {

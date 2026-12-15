@@ -168,7 +168,7 @@ test('le démarrage, l’authentification, les fichiers et les sessions persiste
     assert.ok(paragraphs.includes('Couplet 1:Le premier couplet'));
     assert.ok(paragraphs.includes('Couplet 2:Le deuxième couplet'));
     assert.ok((documentXml.match(/<w:br\b/g) || []).length >= 3);
-    const stanzaParagraphs = paragraphXml.filter((paragraph, index) => (
+    const stanzaParagraphs = paragraphXml.filter((_paragraph, index) => (
       ['Refrain:Louez le Seigneur', 'Couplet 1:Le premier couplet', 'Couplet 2:Le deuxième couplet']
         .includes(paragraphs[index])
     ));

@@ -2,30 +2,27 @@ import './src/load-env.js';
 import express from 'express';
 import session from 'express-session';
 import multer from 'multer';
-import { ZipArchive } from 'archiver';
 import bcrypt from 'bcryptjs';
-import { Document, Packer, Paragraph, HeadingLevel, TextRun } from 'docx';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
-import { createDatabase, db } from './src/database.js';
+import { createDatabase, dataDirectory, db } from './src/database.js';
 import { SqliteSessionStore } from './src/session-store.js';
-import { createBackup, pruneBackups } from './scripts/backup.js';
+import { backupName, createBackup, pruneBackups } from './scripts/backup.js';
 import {
-  contextLiturgicalTags,
-  evaluateSelection,
   LITURGICAL_CONTENT,
   CELEBRATION_CONTENT,
-  getLiturgicalContext,
   getOfficialLiturgicalRules,
-  isRequiredCategory,
   isValidLiturgicalDate
 } from './src/liturgy.js';
 import { LITURGICAL_TAGS, normalizeLiturgicalTags } from './src/liturgical-tags.js';
 import { LyricsSystem } from './src/lyrics-system.js';
+import { getPreparationContext, getValidatedCelebration, liturgySelection, validateLiturgicalSelection } from './src/preparation-selection.js';
+import { createPartitionLookup, isReadablePdfBuffer, localPartitionPath, MAX_PDF_BYTES } from './src/partitions.js';
+import { collectPreparationPartitions, writePreparationArchive } from './src/preparation-export.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -34,6 +31,7 @@ const storageDirectory = path.resolve(process.env.STORAGE_DIR || path.join(__dir
 const backupDirectory = path.resolve(process.env.BACKUP_DIR || path.join(__dirname, 'backups'));
 const isProduction = process.env.NODE_ENV === 'production';
 const timezone = process.env.TIMEZONE || 'Europe/Paris';
+const titleCollator = new Intl.Collator('fr', { sensitivity: 'base' });
 const liturgicalTagIds = new Set(LITURGICAL_TAGS.map(tag => tag.id));
 
 function parseLiturgicalTags(value) {
@@ -114,7 +112,7 @@ try {
 await createDatabase({
   beforeMigration: () => createBackup({
     outputPath: path.join(backupDirectory, `avant-migration-${new Date().toISOString().replace(/[:.]/g, '-')}-${crypto.randomUUID()}.zip`),
-    dataDirectory: process.env.DATA_DIR,
+    dataDirectory,
     storageDirectory
   })
 });
@@ -122,7 +120,7 @@ const lyricsSystem = new LyricsSystem();
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 25 * 1024 * 1024 }
+  limits: { fileSize: MAX_PDF_BYTES }
 });
 
 app.disable('x-powered-by');
@@ -415,33 +413,7 @@ app.get('/api/admin/session', (req, res) => res.json({
   configured: Boolean(db.prepare('SELECT id FROM admins LIMIT 1').get())
 }));
 
-app.get('/api/config', (_req, res) => res.json({ timezone: process.env.TIMEZONE || 'Europe/Paris' }));
-
-function isReadablePdfBuffer(buffer) {
-  if (!Buffer.isBuffer(buffer) || buffer.length < 10) return false;
-  const header = buffer.subarray(0, Math.min(buffer.length, 1024)).toString('ascii');
-  const trailer = buffer.subarray(Math.max(0, buffer.length - 2048)).toString('ascii');
-  return header.includes('%PDF-') && trailer.includes('%%EOF');
-}
-
-function isReadablePdfFile(filePath) {
-  try {
-    const descriptor = fs.openSync(filePath, 'r');
-    try {
-      const stat = fs.fstatSync(descriptor);
-      if (!stat.isFile() || stat.size < 10) return false;
-      const head = Buffer.alloc(Math.min(stat.size, 1024));
-      fs.readSync(descriptor, head, 0, head.length, 0);
-      const tail = Buffer.alloc(Math.min(stat.size, 2048));
-      fs.readSync(descriptor, tail, 0, tail.length, Math.max(0, stat.size - tail.length));
-      return head.toString('ascii').includes('%PDF-') && tail.toString('ascii').includes('%%EOF');
-    } finally {
-      fs.closeSync(descriptor);
-    }
-  } catch {
-    return false;
-  }
-}
+app.get('/api/config', (_req, res) => res.json({ timezone }));
 
 app.get('/api/categories', (_req, res) => {
   res.json(db.prepare('SELECT * FROM categories WHERE active = 1 ORDER BY sort_order, name').all());
@@ -496,7 +468,8 @@ app.get('/api/songs', (req, res) => {
   const q = normalizeSearch(req.query.q);
   if (q.length > 200) return sendError(res, 400, 'La recherche ne peut pas dépasser 200 caractères.');
   const categoryId = String(req.query.category || '');
-  const all = db.prepare(`
+  const categoryFilter = categoryId ? 'AND s.category_id = ?' : '';
+  const songs = db.prepare(`
     SELECT s.id, s.title, s.author, s.category_id, s.pdf_filename, s.partition_url, s.source_identity,
            s.lyrics, s.audio_url, s.youtube_url, s.validation_status, s.active,
            s.created_at, s.updated_at, s.liturgical_tags, s.secli_reference,
@@ -504,23 +477,19 @@ app.get('/api/songs', (req, res) => {
            c.name AS category_name, c.kind AS category_kind, c.sort_order AS category_order
     FROM songs s
     JOIN categories c ON c.id = s.category_id
-    WHERE s.active = 1 AND c.active = 1
-  `).all();
-  let results = all.filter(song => {
-    if (categoryId && song.category_id !== categoryId) return false;
-    if (!q) return true;
-    const haystack = normalizeSearch(`${song.title} ${song.author || ''}`);
-    return haystack.includes(q);
-  });
-  results.sort((a, b) => {
-    if (!q) return a.title.localeCompare(b.title, 'fr', { sensitivity: 'base' });
-    const aq = normalizeSearch(a.title).startsWith(q) ? 0 : 1;
-    const bq = normalizeSearch(b.title).startsWith(q) ? 0 : 1;
-    return aq - bq || a.title.localeCompare(b.title, 'fr', { sensitivity: 'base' });
-  });
+    WHERE s.active = 1 AND c.active = 1 ${categoryFilter}
+  `).all(...(categoryId ? [categoryId] : []));
+  const results = !q
+    ? songs.sort((left, right) => titleCollator.compare(left.title, right.title))
+    : songs.flatMap(song => {
+      if (!normalizeSearch(`${song.title} ${song.author || ''}`).includes(q)) return [];
+      return [{ song, exactPrefix: normalizeSearch(song.title).startsWith(q) }];
+    }).sort((left, right) => Number(right.exactPrefix) - Number(left.exactPrefix) ||
+      titleCollator.compare(left.song.title, right.song.title)).map(({ song }) => song);
+  const partitionStatus = createPartitionLookup(storageDirectory);
   res.json(results.map(song => ({
     ...song,
-    has_partition: Boolean((song.pdf_filename && isReadablePdfFile(path.join(storageDirectory, song.pdf_filename))) || song.partition_url)
+    has_partition: partitionStatus(song).has_partition
   })));
 });
 
@@ -530,14 +499,13 @@ app.get('/api/admin/songs', requireAdmin, (_req, res) => {
     FROM songs s JOIN categories c ON c.id = s.category_id
     ORDER BY s.active DESC, c.sort_order, s.title
   `).all();
+  const partitionStatus = createPartitionLookup(storageDirectory);
   res.json(songs.map(song => {
-    const { composer, ...publicSong } = song;
-    const localPartition = Boolean(song.pdf_filename && isReadablePdfFile(path.join(storageDirectory, song.pdf_filename)));
+    delete song.composer;
     return {
-      ...publicSong,
+      ...song,
       usage_count: Number(song.usage_count || 0),
-      has_local_partition: localPartition,
-      has_partition: localPartition || Boolean(song.partition_url)
+      ...partitionStatus(song)
     };
   }));
 });
@@ -711,12 +679,10 @@ app.get('/api/songs/:id', (req, res) => {
     WHERE s.id = ? AND s.active = 1 AND c.active = 1
   `).get(req.params.id);
   if (!song) return sendError(res, 404, 'Chant introuvable.');
-  const localPartition = Boolean(song.pdf_filename && isReadablePdfFile(path.join(storageDirectory, song.pdf_filename)));
   res.json({
     ...song,
     usage_count: Number(song.usage_count || 0),
-    has_local_partition: localPartition,
-    has_partition: localPartition || Boolean(song.partition_url)
+    ...createPartitionLookup(storageDirectory)(song)
   });
 });
 
@@ -909,135 +875,29 @@ app.get('/api/songs/:id/pdf', (req, res) => {
     WHERE s.id = ? AND ((s.active = 1 AND c.active = 1) OR ? = 1)
   `).get(req.params.id, hasAdminAccess(req) ? 1 : 0);
   if (!song) return sendError(res, 404, 'Chant introuvable.');
-  const file = song.pdf_filename ? path.join(storageDirectory, song.pdf_filename) : null;
-  const localPdfAvailable = file && isReadablePdfFile(file);
-  if (!localPdfAvailable && song.partition_url) {
+  const file = localPartitionPath(song.pdf_filename, storageDirectory);
+  if (!file && song.partition_url) {
     try {
       const url = new URL(song.partition_url);
       if (['http:', 'https:'].includes(url.protocol)) return res.redirect(302, url.toString());
     } catch {}
   }
-  if (!localPdfAvailable) return sendError(res, 404, 'Partition PDF manquante ou illisible.');
+  if (!file) return sendError(res, 404, 'Partition PDF manquante ou illisible.');
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `inline; filename="partition.pdf"; filename*=UTF-8''${encodeURIComponent(song.title)}.pdf`);
   res.sendFile(file);
 });
 
-function getValidatedCelebration(date, celebrationId) {
-  if (!celebrationId) return null;
-  const record = db.prepare('SELECT * FROM celebrations WHERE id = ? AND celebration_date = ? AND published = 1')
-    .get(celebrationId, date);
-  return record || null;
-}
-
-function liturgySelection(date, celebrationId) {
-  if (!isValidLiturgicalDate(date)) return { error: 'Date invalide.' };
-  let selectedCelebration = null;
-  let ambiguousCelebrationCount = 0;
-  if (celebrationId) {
-    selectedCelebration = getValidatedCelebration(date, celebrationId);
-    if (!selectedCelebration) return { error: 'Célébration inconnue, non validée ou associée à une autre date.' };
-  } else {
-    const datedCelebrations = db.prepare('SELECT * FROM celebrations WHERE celebration_date = ? AND published = 1 ORDER BY title').all(date);
-    if (datedCelebrations.length === 1) selectedCelebration = datedCelebrations[0];
-    else ambiguousCelebrationCount = datedCelebrations.length;
-  }
-  const context = getLiturgicalContext(date, selectedCelebration);
-  if (ambiguousCelebrationCount > 1) {
-    context.uncertain = true;
-    context.hasOwnCelebration = true;
-    context.uncertaintyReasons.push('Plusieurs célébrations validées existent à cette date ; le contexte propre doit être clarifié par l’administrateur.');
-  }
-  const rules = db.prepare('SELECT * FROM liturgical_rules WHERE published = 1').all();
-  const categories = db.prepare('SELECT * FROM categories WHERE active = 1 ORDER BY sort_order').all();
-  const contextTags = new Set(contextLiturgicalTags(context));
-  const songs = db.prepare(`
-    SELECT s.*, c.name AS category_name
-    FROM songs s JOIN categories c ON c.id = s.category_id
-    WHERE s.active = 1 AND c.active = 1
-  `).all().map(song => {
-    const songTags = normalizeLiturgicalTags(song.liturgical_tags);
-    return {
-      ...song,
-      usage_count: Number(song.usage_count || 0),
-      matches_context_tag: songTags.some(tag => contextTags.has(tag)),
-      has_partition: Boolean((song.pdf_filename && isReadablePdfFile(path.join(storageDirectory, song.pdf_filename))) || song.partition_url)
-    };
-  });
-  const evaluatedCategories = categories.map(category => {
-    const categoryDecision = evaluateSelection(context, rules, { categoryId: category.id });
-    const categorySongs = songs.filter(song => song.category_id === category.id).map(song => ({
-      ...song,
-      decision: evaluateSelection(context, rules, { categoryId: category.id, songId: song.id, songLyrics: song.lyrics })
-    }));
-    categorySongs.sort((left, right) => {
-      const leftRank = left.decision.status === 'discouraged' ? 2 : left.matches_context_tag ? 0 : 1;
-      const rightRank = right.decision.status === 'discouraged' ? 2 : right.matches_context_tag ? 0 : 1;
-      return leftRank - rightRank || left.title.localeCompare(right.title, 'fr', { sensitivity: 'base' });
-    });
-    return {
-      ...category,
-      decision: categoryDecision,
-      required: isRequiredCategory(context, category),
-      songs: categorySongs
-    };
-  });
-  return { context, categories: evaluatedCategories };
-}
-
-function validateLiturgicalSelection(date, celebrationId, selection, previousSelection = []) {
-  const evaluation = liturgySelection(date, celebrationId);
-  if (evaluation.error) return evaluation.error;
-  const previousKyrie = new Set(previousSelection.filter(item => item?.category_id === 'kyrie').map(item => item.song_id));
-  const keptKyrie = previousKyrie.size > 1 && selection
-    .filter(item => item?.category_id === 'kyrie')
-    .every(item => previousKyrie.has(item.song_id));
-  const seenCategories = new Set();
-  const seenSongs = new Set();
-  const songsById = new Map(evaluation.categories.flatMap(category => category.songs).map(song => [song.id, song]));
-  for (const item of selection) {
-    if (!item || typeof item.song_id !== 'string' || typeof item.category_id !== 'string') {
-      return 'Chaque chant sélectionné doit référencer un chant et une catégorie.';
-    }
-    if (seenSongs.has(`${item.category_id}:${item.song_id}`)) return 'Un même chant ne peut pas être sélectionné plusieurs fois dans une catégorie.';
-    seenSongs.add(`${item.category_id}:${item.song_id}`);
-    const allowsMultiple = item.category_id === 'chants-scouts' || (item.category_id === 'kyrie' && keptKyrie);
-    if (seenCategories.has(item.category_id) && !allowsMultiple) {
-      return 'Un seul chant par catégorie peut être sélectionné.';
-    }
-    seenCategories.add(item.category_id);
-    const category = evaluation.categories.find(candidate => candidate.id === item.category_id);
-    if (!category) return 'Catégorie sélectionnée inconnue ou inactive.';
-    if (category.decision.incompatible) {
-      return `Catégorie incompatible : ${category.name} — ${category.decision.reason || 'règle validée'}.`;
-    }
-    const song = songsById.get(item.song_id);
-    if (!song || song.category_id !== item.category_id) return 'Chant sélectionné inconnu, inactif ou associé à une autre catégorie.';
-    if (song.decision.incompatible) {
-      return `Chant incompatible : ${song.title} — ${song.decision.reason || 'règle validée'}.`;
-    }
-  }
-  const entry = selection.find(item => item.category_id === 'chant-entree');
-  const exit = selection.find(item => item.category_id === 'envoi');
-  const entrySong = entry ? songsById.get(entry.song_id) : null;
-  const exitSong = exit ? songsById.get(exit.song_id) : null;
-  if (entry && exit && (entry.song_id === exit.song_id ||
-      (entrySong?.source_identity && entrySong.source_identity === exitSong?.source_identity))) {
-    return 'Le même chant ne peut pas être utilisé à l’entrée et à l’envoi.';
-  }
-  return null;
-}
-
 app.get('/api/liturgy/context', (req, res) => {
   const date = String(req.query.date || '');
-  const result = liturgySelection(date, String(req.query.celebration_id || ''));
+  const result = getPreparationContext(date, String(req.query.celebration_id || ''));
   if (result.error) return sendError(res, 400, result.error);
   res.json(result.context);
 });
 
 app.get('/api/liturgy/selection', (req, res) => {
   const date = String(req.query.date || '');
-  const result = liturgySelection(date, String(req.query.celebration_id || ''));
+  const result = liturgySelection(date, String(req.query.celebration_id || ''), storageDirectory);
   if (result.error) return sendError(res, 400, result.error);
   res.json(result);
 });
@@ -1185,7 +1045,7 @@ app.patch('/api/rules/:id', requireAdmin, (req, res) => {
 });
 
 
-app.get('/api/preparations', (req, res) => {
+app.get('/api/preparations', (_req, res) => {
   const dateParts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
     timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit'
   }).formatToParts(new Date()).map(part => [part.type, part.value]));
@@ -1270,96 +1130,19 @@ app.delete('/api/preparations/:id', (req, res) => {
   res.json({ ok: true });
 });
 
-async function fetchExternalPdf(url) {
-  try {
-    const parsed = new URL(url);
-    let downloadUrl = parsed.toString();
-    const driveMatch = parsed.hostname === 'drive.google.com'
-      ? parsed.pathname.match(/\/file\/d\/([^/]+)/)
-      : null;
-    if (driveMatch) downloadUrl = `https://drive.google.com/uc?export=download&id=${encodeURIComponent(driveMatch[1])}`;
-    const response = await fetch(downloadUrl, { redirect: 'follow', signal: AbortSignal.timeout(20000) });
-    if (!response.ok) return null;
-    if (!response.body) return null;
-    const chunks = [];
-    let size = 0;
-    for await (const chunk of response.body) {
-      size += chunk.length;
-      if (size > 25 * 1024 * 1024) return null;
-      chunks.push(chunk);
-    }
-    const buffer = Buffer.concat(chunks, size);
-    return isReadablePdfBuffer(buffer) ? buffer : null;
-  } catch {
-    return null;
-  }
-}
-
-async function exportPartitions(selection) {
-  const partitions = [];
-  const missingFiles = [];
-  for (const item of selection) {
-    const song = db.prepare('SELECT s.*, c.name AS category_name FROM songs s JOIN categories c ON c.id = s.category_id WHERE s.id = ?').get(item.song_id);
-    if (!song) {
-      missingFiles.push(`Chant introuvable : ${item.title || item.song_id}`);
-      continue;
-    }
-    const localPath = song.pdf_filename ? path.join(storageDirectory, song.pdf_filename) : null;
-    const local = localPath && isReadablePdfFile(localPath) ? localPath : null;
-    const remote = !local && song.partition_url ? await fetchExternalPdf(song.partition_url) : null;
-    if (local || remote) partitions.push({ song, local, remote });
-    else missingFiles.push(`Partition PDF absente, illisible ou inaccessible : ${song.title}`);
-  }
-  return { partitions, missingFiles };
-}
-
-function lyricsToDocxParagraphs(lyrics) {
-  const text = String(lyrics || '').replace(/\r\n?/g, '\n').trim();
-  if (!text) return [new Paragraph('Paroles inexistantes')];
-
-  return text.split(/\n[ \t]*\n+/).filter(stanza => stanza.trim()).map(stanza => {
-    const runs = stanza.split('\n').map((line, index) => (
-      index === 0 ? new TextRun(line) : new TextRun({ text: line, break: 1 })
-    ));
-    return new Paragraph({ children: runs, spacing: { after: 240 } });
-  });
-}
-
 app.post('/api/preparations/:id/export', async (req, res) => {
   const row = db.prepare('SELECT * FROM preparations WHERE id = ?').get(req.params.id);
   if (!row) return sendError(res, 404, 'Préparation introuvable.');
-  const { partitions, missingFiles } = await exportPartitions(JSON.parse(row.selection_json || '[]'));
+  const { partitions, missingFiles } = await collectPreparationPartitions(JSON.parse(row.selection_json || '[]'), storageDirectory);
   if (missingFiles.length) {
     return sendError(res, 422, 'Export impossible : fichiers requis manquants ou illisibles.', { missing_files: missingFiles });
   }
   if (res.destroyed) return;
 
-  const paragraphs = [
-    new Paragraph({ text: `Préparation de messe — ${row.title}`, heading: HeadingLevel.TITLE }),
-    new Paragraph({ text: `Date : ${row.mass_date || 'Non renseignée'}` })
-  ];
-  partitions.forEach(({ song }, index) => {
-    const authorLine = song.author ? ` — ${song.author}` : '';
-    paragraphs.push(new Paragraph({ text: `${index + 1}. ${song.category_name} — ${song.title}${authorLine}`, heading: HeadingLevel.HEADING_2 }));
-    paragraphs.push(...lyricsToDocxParagraphs(song.lyrics));
-    if (song.lyrics?.trim() && song.lyrics_source_url) {
-      paragraphs.push(new Paragraph({ text: `Source des paroles · ${song.lyrics_source_url}` }));
-    }
-  });
-  const docx = await Packer.toBuffer(new Document({ sections: [{ children: paragraphs }] }));
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'chants-export-'));
   const zipPath = path.join(temp, 'messe.zip');
   try {
-    const archive = new ZipArchive({ zlib: { level: 1 } });
-    archive.on('warning', error => archive.destroy(error));
-    partitions.forEach(({ song, local, remote }, index) => {
-      const title = song.title.replace(/[<>:"/\\|?*\u0000-\u001F]/g, '-').trim();
-      const name = `${String(index + 1).padStart(2, '0')} - ${title}.pdf`;
-      if (local) archive.file(local, { name });
-      else archive.append(remote, { name });
-    });
-    archive.append(docx, { name: 'Paroles.docx' });
-    await Promise.all([pipeline(archive, fs.createWriteStream(zipPath)), archive.finalize()]);
+    await writePreparationArchive(zipPath, row, partitions);
     if (res.destroyed) return;
 
     const date = String(row.mass_date || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -1391,11 +1174,11 @@ app.post('/api/preparations/:id/export', async (req, res) => {
 
 app.get('/api/maintenance/backup', requireAdmin, (_req, res) => {
   const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'chants-messe-backup-download-'));
-  const name = `chants-messe-backup-${new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')}.zip`;
+  const name = backupName();
   const archivePath = path.join(temporaryDirectory, name);
   createBackup({
     outputPath: archivePath,
-    dataDirectory: process.env.DATA_DIR || path.join(__dirname, 'data'),
+    dataDirectory,
     storageDirectory
   }).then(() => {
     res.download(archivePath, name, error => {
@@ -1440,10 +1223,10 @@ const automaticBackup = setInterval(async () => {
     const localDate = `${parts.year}-${parts.month}-${parts.day}`;
     if (`${parts.hour}:${parts.minute}` !== (process.env.BACKUP_AT || '02:00') || localDate === lastAutomaticBackupDate) return;
     fs.mkdirSync(backupDirectory, { recursive: true });
-    const archiveName = `chants-messe-backup-${now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')}.zip`;
+    const archiveName = backupName(now);
     const result = await createBackup({
       outputPath: path.join(backupDirectory, archiveName),
-      dataDirectory: process.env.DATA_DIR || path.join(__dirname, 'data'),
+      dataDirectory,
       storageDirectory
     });
     const removed = pruneBackups(backupDirectory, Number(process.env.BACKUP_RETENTION_DAYS || 30));

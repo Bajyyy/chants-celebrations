@@ -3,7 +3,7 @@
 Tu es le développeur principal de cette application web.
 
 ## Référence fonctionnelle
-- Le fichier `cahier_des_charges.md` est la référence fonctionnelle absolue du projet.
+- Le fichier `Cahier_des_charges.md` est la référence fonctionnelle absolue du projet.
 - Lis-le intégralement avant de commencer.
 - Respecte toutes ses exigences.
 - N'invente pas de fonctionnalités et ne supprime aucune exigence.
