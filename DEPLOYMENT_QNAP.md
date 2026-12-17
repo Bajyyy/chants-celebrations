@@ -1,167 +1,96 @@
-# Chants & Célébrations sur QNAP TS-464 avec Docker
+# Installer et maintenir Chants & Célébrations sur un NAS
 
-Guide d’installation et d’utilisation du conteneur sur le NAS. Le déploiement n’a pas été essayé physiquement sur un TS-464; les menus de Container Station peuvent varier suivant sa version.
+Le projet fonctionne avec Docker Compose sur Linux amd64. Sur un QNAP TS-464, installez Container Station. Il faut aussi Git sur la machine qui récupère le dépôt, un dossier persistant sur le NAS et une adresse HTTPS pour le site. [Caractéristiques du TS-464](https://www.qnap.com/en-us/product/ts-464/specs/hardware)
 
-## Fichiers Docker
+## 1. Donner accès au dépôt GitHub
 
-- `Dockerfile` construit l’image Linux de l’application et installe les dépendances verrouillées. Le TS-464 Intel utilise la plateforme `linux/amd64`.
-- `compose.yaml` décrit le service `chants-messe`, le port 3000, le redémarrage automatique et les trois dossiers persistants.
-- `.env.example` est un modèle sans secrets. Il faut le copier sous `.env` et renseigner les vraies valeurs avant le premier démarrage.
-- `.dockerignore` empêche d’inclure dans l’image les fichiers locaux, les données et les secrets.
-- `package.json` et `package-lock.json` déclarent les commandes et versions dont l’image a besoin.
+Pour donner au collaborateur un accès GitHub personnel, ouvrez **Settings → Collaborators → Add people** dans le dépôt. Sur un dépôt privé détenu par un compte personnel, une invitation donne également le droit de pousser des modifications. Pour un NAS qui doit seulement télécharger les mises à jour, ajoutez plutôt sa clé SSH publique dans **Settings → Deploy keys → Add deploy key** et laissez **Allow write access** décoché. La clé privée reste sur le NAS. Vérifiez l’empreinte SSH de GitHub lors de la première connexion. [Inviter un collaborateur](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/repository-access-and-collaboration/inviting-collaborators-to-a-personal-repository) · [Clés de déploiement](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/managing-deploy-keys) · [Empreintes SSH de GitHub](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints)
 
-## Préparer le NAS
+Avec une clé SSH GitHub configurée sur le NAS, ouvrez un terminal et placez-vous dans le partage dédié à l’application. Sur QNAP, `/share/Container` est un exemple de chemin à adapter à l’installation.
 
-1. Installer **Container Station** depuis l’App Center.
-2. Dans File Station, créer un dossier partagé dédié, par exemple `Container/chants-messe`.
-3. Y copier le projet nécessaire au build : `Dockerfile`, `compose.yaml`, `.dockerignore`, `.env.example`, `package.json`, `package-lock.json`, `server.js`, `public/`, `src/` et `scripts/`.
-4. À côté de `compose.yaml`, créer `data/`, `storage/` et `backups/`. Pour une installation existante, réutiliser les dossiers de données existants sans les remplacer par des dossiers vides.
-5. Donner au conteneur les droits de lecture/écriture nécessaires sur ces trois dossiers. La permission exacte dépend du partage et de la configuration QNAP.
+```sh
+cd /share/Container
+git clone --branch finalisation-interface git@github.com:Bajyyy/chants-celebrations.git chants-messe
+cd chants-messe
+```
 
-## Configurer `.env` et l’adresse HTTPS
+Le clone contient la base initiale, les paroles et les PDF du dépôt. Les changements effectués depuis l’administration d’une instance Render sont enregistrés sur cette instance. Pour les reprendre, téléchargez sa sauvegarde complète et restaurez-la sur le NAS.
 
-Dans File Station, copier `.env.example` sous le nom `.env` **uniquement s’il n’existe pas déjà**. Compléter le fichier au moyen d’un éditeur de texte fiable, sans publier ni transmettre son contenu.
+La base historique du dépôt contient une empreinte d’un ancien mot de passe administrateur. Les accès du NAS repartent de mots de passe propres à l’installation. Si l’ancien mot de passe est encore utilisé sur une autre instance, changez-le avant d’accorder l’accès au dépôt.
 
-Renseigner les paramètres réellement lus par l’application :
+## 2. Configurer Docker et HTTPS
 
-- `NODE_ENV` : `production`.
-- `SESSION_SECRET` : valeur aléatoire privée d’au moins 48 caractères; une valeur longue issue d’un gestionnaire de mots de passe est préférable.
-- `ADMIN_PASSWORD` : mot de passe unique d’au moins 12 caractères pour créer le premier compte. Après création, modifier le mot de passe depuis l’administration; la valeur de cette variable ne réinitialise pas un compte existant.
-- `SITE_PASSWORD` initialise l’accès général avec un mot de passe distinct du mot de passe administrateur, d’au moins 8 caractères.
-- `PORT` est facultatif et vaut 3000 par défaut. Compose et le contrôle de santé Docker suivent cette valeur.
-- `PUBLIC_URL` : URL publique HTTPS réelle, par exemple la forme `https://nom-de-domaine-du-groupe` (remplacer par le domaine réellement configuré). L’application refuse les URL HTTP, locales ou de démonstration en production.
-- `TIMEZONE` : fuseau IANA du groupe, normalement `Europe/Paris`.
-- `PORT` : conserver `3000` dans le conteneur.
-- `DATA_DIR`, `STORAGE_DIR`, `BACKUP_DIR` : conserver les valeurs du modèle. Dans le conteneur, Compose monte les dossiers correspondants sous `/app/data`, `/app/storage` et `/app/backups`.
-- `BACKUP_RETENTION_DAYS` : durée de conservation appliquée aux archives gérées par le script de sauvegarde.
+Créez le fichier local de configuration une seule fois.
 
-Ne pas mettre de secret dans ce document, dans les journaux ou dans un dépôt partagé. Le compte administrateur n’a pas de mot de passe par défaut : il est créé au premier démarrage à partir de `ADMIN_PASSWORD`.
+```sh
+umask 077
+cp -n .env.example .env
+openssl rand -hex 48
+```
 
-Le proxy inverse QNAP doit présenter un certificat HTTPS valide pour le nom d’hôte de `PUBLIC_URL`, puis transmettre vers le port 3000 du NAS et conserver les en-têtes `Host` et `X-Forwarded-Proto`. Le port 3000 de l’application est en HTTP entre le proxy et le conteneur; ne pas le publier directement sur Internet. En production, Express fait confiance par défaut au proxy amont prévu par la configuration du projet.
+Ouvrez `.env` et renseignez ces paramètres.
 
-## Construire, démarrer et vérifier
+| Paramètre | Valeur |
+| --- | --- |
+| `NODE_ENV` | `production` |
+| `SESSION_SECRET` | Résultat privé de la commande OpenSSL ci-dessus. |
+| `ADMIN_PASSWORD` | Mot de passe administrateur du site, 12 caractères minimum. |
+| `SITE_PASSWORD` | Mot de passe d’accès général, distinct, 8 caractères minimum. |
+| `PUBLIC_URL` | Adresse HTTPS réelle du site, sans chemin. |
+| `NAS_RUNTIME_DIR` | Chemin absolu vers un dossier persistant distinct du clone, par exemple `/share/Container/chants-messe-instance`. Par défaut, Compose utilise `.nas-runtime/` dans le clone. |
+| `NAS_BIND_ADDRESS` et `NAS_PORT` | Adresse et port d’écoute sur le NAS. Les valeurs par défaut `127.0.0.1` et `3000` conviennent à un proxy installé sur le NAS. |
+| `YOUTUBE_API_KEY` | Facultative. Clé de YouTube Data API v3 pour la recherche de vidéos. |
 
-Les commandes suivantes s’exécutent sur le NAS depuis le dossier contenant `compose.yaml`, avec un terminal où `docker compose` est disponible. La création de l’application peut également se faire dans **Container Station → Applications → Créer à partir d’un fichier Compose**; sélectionner le même `compose.yaml` et le dossier du projet comme contexte de build.
+Configurez le proxy inverse du NAS pour relayer l’adresse HTTPS de `PUBLIC_URL` vers `http://127.0.0.1:3000`. Adaptez le port si vous avez changé `NAS_PORT`. Utilisez un certificat valide et conservez `Host` et `X-Forwarded-Proto: https`. Le réglage par défaut de `TRUST_PROXY` correspond à un proxy amont. Pour un proxy installé sur une autre machine, liez le port à l’adresse LAN du NAS et limitez l’accès au port à ce proxy.
 
-Vérifier la configuration sans afficher ses valeurs :
+## 3. Démarrer et vérifier
+
+Depuis le clone sur le NAS, avec Docker Compose disponible dans le terminal, lancez les commandes suivantes.
 
 ```sh
 docker compose config -q
-```
-
-Construire et démarrer :
-
-```sh
-docker compose build
-docker compose up -d
+docker compose up -d --build
 docker compose ps
-```
-
-Le contrôle de santé attendu est `healthy`. Depuis un navigateur, ouvrir `https://<votre-domaine>/api/health`; la réponse attendue est `{"ok":true}`. Remplacer le texte entre chevrons par le domaine réellement configuré. Puis ouvrir `https://<votre-domaine>/`, aller dans **Administration** et se connecter avec le mot de passe initial. Aucune valeur secrète n’est fournie dans ce guide.
-
-Les commandes de diagnostic, toujours depuis le dossier de `compose.yaml` :
-
-```sh
 docker compose logs --tail=100 chants-messe
+```
+
+Au premier démarrage, le conteneur copie la base et les partitions dans `NAS_RUNTIME_DIR`. Il ouvre ensuite le site avec les mots de passe renseignés dans `.env`. Quand le conteneur affiche `healthy`, ouvrez `/api/health` à l’adresse HTTPS du site. La réponse attendue est `{"ok":true}`. Connectez-vous, ouvrez une partition et vérifiez l’accès à l’administration.
+
+| Dans le dossier `NAS_RUNTIME_DIR` | Contenu |
+| --- | --- |
+| `instance/data/application.sqlite` | Chants, paroles, règles et préparations. |
+| `instance/storage/` | Partitions PDF. |
+| `backups/` | Archives de sauvegarde. |
+
+Les redémarrages et mises à jour réutilisent ces dossiers. Pour une ancienne installation Compose qui utilisait les dossiers `data/` et `storage/` du clone, faites une sauvegarde avec l’ancienne version, arrêtez le service et restaurez l’archive dans la nouvelle disposition ci-dessous.
+
+## 4. Mettre à jour à distance
+
+Le propriétaire du NAS peut vous donner un accès VPN à son réseau et un accès SSH avec un compte dédié. Sur QTS 5.2, SSH et SFTP sont réservés aux administrateurs du NAS. Ce niveau d’accès permet d’agir au-delà du dossier du site. Pour limiter l’accès aux opérations sur l’application, le propriétaire peut exécuter les commandes de déploiement depuis son propre compte. L’accès SSH se fait via le VPN. [SSH et SFTP sur QTS](https://docs.qnap.com/operating-system/qts/5.2.x/en-us/configuring-ssh-connections-928DF42B.html) · [Accès distant avec QVPN](https://www.qnap.com/en-us/how-to/faq/article/how-do-i-securely-access-my-nas-using-qvpn-from-the-internet)
+
+Pour le code, travaillez sur votre ordinateur et poussez les commits sur `finalisation-interface`. Une fois connecté au VPN, ouvrez une session depuis PowerShell avec `ssh votre-compte@adresse-du-nas`. Sur le NAS, exécutez ces commandes dans le clone.
+
+```sh
+cd /share/Container/chants-messe
+docker compose exec -T chants-messe node scripts/backup.js &&
+git pull --ff-only origin finalisation-interface &&
+docker compose config -q &&
+docker compose up -d --build &&
 docker compose ps
 ```
 
-Pour suivre les journaux en direct :
+Gardez les secrets dans `.env`. Pour intervenir directement sur des fichiers du NAS, activez SFTP dans QTS et utilisez un client SFTP via le VPN. Les changements de code faits sur le NAS créent une divergence que le prochain téléchargement peut refuser. Pour les chants et les PDF, passez par l’administration du site. Pour un changement direct de la base ou des fichiers persistants, faites une sauvegarde et arrêtez le service avant d’intervenir.
+
+## 5. Sauvegarder et restaurer
+
+Pour créer une archive complète pendant que l’application tourne, utilisez l’administration du site ou la commande `docker compose exec -T chants-messe node scripts/backup.js`. Conservez une copie de l’archive hors du NAS.
+
+Pour restaurer, placez l’archive dans le dossier `backups/` de `NAS_RUNTIME_DIR`. Cette opération remplace la base et le stockage par ceux de l’archive. Lancez une première fois le service si le NAS vient d’être installé, puis exécutez les commandes suivantes depuis le clone.
 
 ```sh
-docker compose logs -f chants-messe
-```
-
-Pour arrêter sans supprimer les données :
-
-```sh
-docker compose stop chants-messe
-```
-
-Pour redémarrer :
-
-```sh
+docker compose stop chants-messe &&
+docker compose run --rm --no-deps chants-messe node scripts/restore.js /var/lib/chants-messe/backups/NOM-DE-L-ARCHIVE.zip &&
 docker compose up -d
 ```
 
-Éviter `docker compose down -v` et ne jamais supprimer `data/`, `storage/` ou `backups/` pour dépanner un conteneur.
-
-## Où sont conservées les données
-
-| Dossier du projet sur le NAS | Dans le conteneur | Contenu |
-|---|---|---|
-| `data/` | `/app/data/` | Base SQLite `application.sqlite`, préparations, chants, règles et sessions. |
-| `storage/` | `/app/storage/` | Partitions PDF et fichiers associés. |
-| `backups/` | `/app/backups/` | Archives ZIP complètes et manifestes de vérification. |
-
-Ces montages sont déclarés dans `compose.yaml` : remplacer l’image ou le conteneur ne les efface pas. Une sauvegarde qui reste dans `backups/` protège contre un problème du conteneur, mais pas contre la panne du NAS; en copier régulièrement une autre sur un ordinateur ou un stockage distinct.
-
-## Sauvegarder
-
-Depuis le dossier du projet, alors que le service tourne :
-
-```sh
-docker compose exec -T chants-messe node scripts/backup.js
-```
-
-Le script écrit une archive `chants-messe-backup-...zip` dans `backups/`. Elle contient la base, les fichiers de stockage et leurs empreintes. Il est aussi possible de télécharger la sauvegarde depuis l’administration. Dans les deux cas, vérifier que l’archive est produite puis en conserver une copie hors du NAS.
-
-## Restaurer une sauvegarde
-
-Une restauration remplace les données courantes. Vérifier le nom de l’archive et s’assurer qu’une copie de sauvegarde est conservée ailleurs avant de commencer.
-
-1. Placer l’archive complète dans `backups/`.
-2. Depuis le dossier du projet sur le NAS, arrêter le service :
-
-   ```sh
-   docker compose stop chants-messe
-   ```
-
-3. Remplacer `NOM-DE-L-ARCHIVE.zip` par le nom réel du fichier :
-
-   ```sh
-   docker compose run --rm --no-deps chants-messe node scripts/restore.js /app/backups/NOM-DE-L-ARCHIVE.zip
-   ```
-
-4. Le script contrôle le manifeste, les empreintes, les PDF et l’intégrité SQLite, puis crée une sauvegarde de sécurité des données courantes lorsqu’elles existent.
-5. Redémarrer et vérifier l’application :
-
-   ```sh
-   docker compose up -d
-   docker compose ps
-   ```
-
-6. Vérifier `/api/health`, une préparation, une fiche et une partition PDF.
-
-Ne restaurer ensemble que la base et les fichiers issus de la même archive complète. Ne pas interrompre le NAS pendant la restauration.
-
-## Mettre à jour
-
-1. Créer une sauvegarde et en copier une version hors du NAS.
-2. Remplacer les fichiers du code par ceux de la nouvelle version, mais **conserver** `.env`, `data/`, `storage/` et `backups/`.
-3. Depuis le dossier du projet :
-
-   ```sh
-   docker compose build
-   docker compose up -d
-   docker compose ps
-   ```
-
-4. Consulter les journaux si le service ne devient pas `healthy` :
-
-   ```sh
-   docker compose logs --tail=200 chants-messe
-   ```
-
-Les migrations versionnées de base s’appliquent au démarrage de la nouvelle version. Faire une sauvegarde vérifiée avant cette étape; ne pas recopier une ancienne base par-dessus la base mise à jour sans décision de restauration.
-
-## Dépannage
-
-- **Le service ne démarre pas** : vérifier les champs obligatoires de `.env`, les droits de `data/`, `storage/` et `backups/`, puis lire `docker compose logs --tail=100 chants-messe`.
-- **Refus lié à `PUBLIC_URL`** : vérifier qu’il s’agit du vrai nom DNS public en HTTPS, et non de `localhost`, d’une adresse locale ou d’une valeur d’exemple.
-- **Échec de connexion administrateur** : utiliser le mot de passe initial seulement lors de la première création du compte; ensuite, c’est le mot de passe défini dans l’administration qui est utilisé. Aucune valeur par défaut ne permet la connexion.
-- **Page inaccessible alors que le conteneur tourne** : vérifier le port NAS 3000, le proxy inverse, son certificat et les en-têtes `Host` et `X-Forwarded-Proto`.
-- **Partition absente après mise à jour/restauration** : vérifier que le dossier `storage/` persistant est monté et restauré avec la base correspondante.
-- **Container Station n’accepte pas le fichier Compose ou `docker compose` n’existe pas dans le terminal** : cette disponibilité dépend de la version QTS/Container Station. Utiliser son écran de création d’application Compose ou consulter la documentation QNAP de la version installée; ne pas remplacer les dossiers persistants.
-
-La recette Docker Compose a été exécutée localement avec des volumes de validation isolés. Le NAS TS-464, Container Station, les permissions du partage et le proxy HTTPS restent à vérifier sur l’équipement réel.
+Le script vérifie l’archive et sauvegarde les données résidentes avant le remplacement. Une restauration récupère également les comptes enregistrés dans l’archive. Les mots de passe des comptes déjà initialisés se changent dans l’administration du site. Après le redémarrage, vérifiez la connexion, la bibliothèque et l’ouverture d’une partition.

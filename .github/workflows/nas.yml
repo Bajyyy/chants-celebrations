@@ -1,0 +1,85 @@
+name: Vérification du déploiement NAS
+
+on:
+  push:
+    branches: [finalisation-interface]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Construire et démarrer sur Linux amd64
+        run: |
+          umask 077
+          cat > .env <<EOF
+          SESSION_SECRET=$(openssl rand -hex 48)
+          ADMIN_PASSWORD=admin-de-recette-uniquement
+          SITE_PASSWORD=site-de-recette-uniquement
+          PUBLIC_URL=https://chants-messe.example.com
+          EOF
+          docker compose config --quiet
+          docker compose up --detach --build --wait --wait-timeout 120
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$(docker compose images -q chants-messe)")" = linux/amd64
+      - name: Vérifier les accès, la bibliothèque et la persistance
+        run: |
+          docker compose exec -T chants-messe node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import initSqlJs from 'sql.js';
+
+          const base = 'http://127.0.0.1:3000';
+          const headers = { 'X-Forwarded-Proto': 'https', 'Content-Type': 'application/json' };
+          async function login(route, password, cookie) {
+            const response = await fetch(base + route, {
+              method: 'POST',
+              headers: cookie ? { ...headers, Cookie: cookie } : headers,
+              body: JSON.stringify({ password })
+            });
+            assert.equal(response.status, 200);
+            return response.headers.get('set-cookie').split(';', 1)[0];
+          }
+          const site = await login('/api/site/login', process.env.SITE_PASSWORD);
+          const admin = await login('/api/admin/login', process.env.ADMIN_PASSWORD, site);
+
+          const SQL = await initSqlJs();
+          const seed = new SQL.Database(fs.readFileSync('/app/data/application.sqlite'));
+          const count = seed.exec('SELECT COUNT(*) FROM songs WHERE active = 1')[0].values[0][0];
+          seed.close();
+          const response = await fetch(base + '/api/songs', { headers: { ...headers, Cookie: admin } });
+          const songs = await response.json();
+          assert.equal(response.status, 200);
+          assert.equal(songs.length, count);
+          assert.ok(songs.some(song => song.lyrics?.trim()));
+          assert.ok(songs.some(song => song.pdf_filename));
+          for (const song of songs.filter(item => item.pdf_filename)) {
+            assert.ok(fs.existsSync(path.join(process.env.STORAGE_DIR, song.pdf_filename)));
+          }
+          const saved = await fetch(base + '/api/preparations', {
+            method: 'POST', headers: { ...headers, Cookie: admin },
+            body: JSON.stringify({ mass_date: '2026-12-06', selection: [] })
+          });
+          assert.equal(saved.status, 201);
+          fs.writeFileSync('/tmp/preparation-id', (await saved.json()).id);
+          JS
+          docker compose cp chants-messe:/tmp/preparation-id /tmp/chants-preparation-id
+          docker compose up --detach --force-recreate --wait --wait-timeout 120
+          docker compose exec -T chants-messe node --input-type=module - "$(cat /tmp/chants-preparation-id)" <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import initSqlJs from 'sql.js';
+
+          const SQL = await initSqlJs();
+          const database = new SQL.Database(fs.readFileSync(path.join(process.env.DATA_DIR, 'application.sqlite')));
+          assert.equal(database.exec('SELECT id FROM preparations WHERE id = ?', [process.argv[2]])[0].values[0][0], process.argv[2]);
+          database.close();
+          JS
+      - name: Consulter les journaux en cas d’échec
+        if: failure()
+        run: docker compose logs --tail=100

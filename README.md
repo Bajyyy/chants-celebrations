@@ -115,7 +115,7 @@ docker compose up --build -d
 docker compose logs -f chants-messe
 ```
 
-Les volumes hôtes `data/`, `storage/` et `backups/` survivent au remplacement des conteneurs. `docker compose down` ne les supprime pas; ne pas utiliser `down -v` comme procédure de mise à jour.
+Docker Compose démarre le site en Linux amd64. Il initialise la bibliothèque dans le dossier persistant `.nas-runtime/` ou dans le chemin défini par `NAS_RUNTIME_DIR`. Les fichiers d’exploitation restent disponibles après un remplacement du conteneur.
 
 Pour Render, conserver le service existant et fournir `NODE_ENV=production`, `PUBLIC_URL` (l’origine HTTPS réelle), `SESSION_SECRET`, ainsi que les mots de passe d’initialisation si nécessaire. Render fournit `PORT`. Pour le mode Node, la commande de build est `npm ci` et la commande de démarrage `npm start`. En mode Docker, conserver le `Dockerfile` et la cible `/api/health`. Le serveur crée une sauvegarde avant d’appliquer des migrations sur une base existante. Pour préparer une mise à jour, réaliser aussi une sauvegarde externe cohérente depuis l’instance active ou avec le serveur arrêté.
 

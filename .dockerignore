@@ -2,7 +2,9 @@
 node_modules
 .git
 .env
+.env.*
 backups
+.nas-runtime
 import
 test
 *.xlsx

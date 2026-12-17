@@ -4,15 +4,17 @@ services:
     build: .
     container_name: chants-messe
     restart: unless-stopped
+    command: ["sh", "-c", "node scripts/init-nas.js /var/lib/chants-messe && exec node server.js"]
     ports:
-      - "${PORT:-3000}:${PORT:-3000}"
+      - "${NAS_BIND_ADDRESS:-127.0.0.1}:${NAS_PORT:-3000}:3000"
     env_file:
       - .env
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       TZ: ${TIMEZONE:-Europe/Paris}
-      BACKUP_DIR: /app/backups
+      PORT: "3000"
+      DATA_DIR: /var/lib/chants-messe/instance/data
+      STORAGE_DIR: /var/lib/chants-messe/instance/storage
+      BACKUP_DIR: /var/lib/chants-messe/backups
     volumes:
-      - ./data:/app/data
-      - ./storage:/app/storage
-      - ./backups:/app/backups
+      - "${NAS_RUNTIME_DIR:-./.nas-runtime}:/var/lib/chants-messe"
