@@ -12,15 +12,9 @@ const navScrim = document.querySelector('#nav-scrim');
 let timezone = 'Europe/Paris';
 let libraryFilters = { q: '', category: '' };
 let sessionRequests = new AbortController();
-function dateInTimezone(zone = timezone) {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
-    timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit'
-  }).formatToParts(new Date()).map(part => [part.type, part.value]));
-  return `${parts.year}-${parts.month}-${parts.day}`;
-}
 
 const state = {
-  date: dateInTimezone(),
+  date: '',
   context: null,
   categories: [],
   celebrations: [],
@@ -66,6 +60,7 @@ function showSiteLogin() {
   siteAuthenticated = false;
   sessionRequests.abort();
   sessionRequests = new AbortController();
+  state.date = '';
   state.selection = [];
   state.categories = [];
   state.songsById = new Map();
@@ -152,7 +147,6 @@ async function init() {
   if (!session.authenticated) return showSiteLogin();
   const config = await api('/api/config');
   timezone = config.timezone || timezone;
-  state.date = dateInTimezone();
   const savedSidebarState = localStorage.getItem('sidebar-collapsed');
   const collapseSidebarByDefault = window.matchMedia('(max-width: 1100px)').matches;
   setNavCollapsed(savedSidebarState === null ? collapseSidebarByDefault : savedSidebarState === 'true');
@@ -252,18 +246,25 @@ async function preparePage(name, preserveState = false) {
     const row = await api(`/api/preparations/${id}`);
     state.preparationId = row.id;
     state.revision = row.revision;
-    state.date = row.mass_date || state.date;
+    state.date = row.mass_date || '';
     state.selection = row.selection;
     state.selectionTitle = row.title || '';
     state.titleIsCustom = Boolean(row.title && row.title !== preparationTitle(row.mass_date));
     state.celebrationId = row.celebration_id || null;
   } else if (!id && !preserveState) {
+    state.date = '';
     state.preparationId = null;
     state.revision = 1;
     state.selection = [];
     state.selectionTitle = '';
     state.titleIsCustom = false;
     state.celebrationId = null;
+  }
+  if (!state.date) {
+    app.innerHTML = `${preparationFieldsMarkup()}
+      <section class="card time-context"><p>Choisissez une date de messe</p></section>`;
+    bindPreparationFields();
+    return;
   }
   const query = new URLSearchParams({ date: state.date });
   if (state.celebrationId) query.set('celebration_id', state.celebrationId);
@@ -282,12 +283,7 @@ async function preparePage(name, preserveState = false) {
     .sort((a, b) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }));
   const readingsUrl = aelfReadingsUrl(state.date);
   const incompatibilities = summarizeIncompatibilities(state.categories, state.context);
-  app.innerHTML = `
-    <div class="page-heading"><h1>Accueil</h1><p class="page-intro">Choisissez une date, puis composez la célébration avec les chants disponibles.</p></div>
-    <div class="form-row prep-fields">
-      <label>Date de messe<input id="mass-date"  type="date" value="${escapeHtml(state.date)}"></label>
-      <label>Titre de la préparation<input id="mass-title" value="${escapeHtml(state.selectionTitle || preparationTitle(state.date))}" maxlength="200"></label>
-    </div>
+  app.innerHTML = `${preparationFieldsMarkup()}
     <section class="card time-context">
       <div class="section-heading"><h2>${escapeHtml(state.context.time || 'Contexte indéterminé')}</h2>
         ${readingsUrl ? `<a class="aelf-link" href="${escapeHtml(readingsUrl)}" target="_blank" rel="noopener noreferrer">Textes du jour sur l’AELF ${icon('pedagogy')}</a>` : ''}
@@ -316,26 +312,33 @@ async function preparePage(name, preserveState = false) {
       <button id="export-preparation" class="secondary">${icon('download')} Exporter en ZIP</button>
     </div>
   `;
-  document.querySelector('#mass-date').addEventListener('change', async event => {
-    const titleInput = document.querySelector('#mass-title');
-    const currentTitle = titleInput.value.trim();
-    if (!currentTitle) {
-      state.titleIsCustom = false;
-      state.selectionTitle = '';
-    } else if (!state.titleIsCustom) {
-      state.selectionTitle = preparationTitle(event.target.value);
-    } else {
-      state.selectionTitle = currentTitle;
-    }
-    state.date = event.target.value;
-    state.celebrationId = null;
-    await preparePage(state.preparationId ? `prepare/${state.preparationId}` : 'prepare', true);
-  });
+  bindPreparationFields();
   document.querySelector('#save-preparation').addEventListener('click', savePreparation);
   document.querySelector('#export-preparation').addEventListener('click', exportPreparation);
   renderCategorySections();
   renderSummary();
+}
+
+function preparationFieldsMarkup() {
+  const title = state.selectionTitle || (state.date ? preparationTitle(state.date) : '');
+  return `
+    <div class="page-heading"><h1>Accueil</h1><p class="page-intro">Choisissez une date, puis composez la célébration avec les chants disponibles.</p></div>
+    <div class="form-row prep-fields">
+      <label>Date de messe<input id="mass-date" type="date" value="${escapeHtml(state.date)}"></label>
+      <label>Titre de la préparation<input id="mass-title" value="${escapeHtml(title)}" maxlength="200"></label>
+    </div>`;
+}
+
+function bindPreparationFields() {
   const titleInput = document.querySelector('#mass-title');
+  document.querySelector('#mass-date').addEventListener('change', async event => {
+    const currentTitle = titleInput.value.trim();
+    state.titleIsCustom = Boolean(currentTitle && state.titleIsCustom);
+    state.selectionTitle = state.titleIsCustom ? currentTitle : '';
+    state.date = event.target.value;
+    state.celebrationId = null;
+    await preparePage(state.preparationId ? `prepare/${state.preparationId}` : 'prepare', true);
+  });
   titleInput.addEventListener('input', () => {
     state.selectionTitle = titleInput.value;
     state.titleIsCustom = Boolean(titleInput.value.trim());
