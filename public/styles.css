@@ -23,6 +23,13 @@
   font-display: swap;
 }
 
+@font-face {
+  font-family: TemplierBastax;
+  src: url('/fonts/TemplierBastax-Regular.ttf') format('truetype');
+  font-display: block;
+  unicode-range: U+0041-005A;
+}
+
 :root {
   color-scheme: light;
   --navy: #003a5d;
@@ -300,7 +307,8 @@ button:disabled, .button[aria-disabled="true"] { opacity: .58; cursor: not-allow
 #song-form [aria-invalid="true"] { box-shadow: 0 0 0 4px #b3291329; }
 .song-detail-head { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 18px; }
 .song-detail-meta { color: var(--muted); }
-.song-usage { display: block; margin-top: 8px; color: var(--muted); }
+.song-usage { display: inline-block; margin: 4px 0; padding: 2px 7px; border-radius: 999px; background: var(--navy-soft); color: var(--navy); font-size: .75rem; white-space: nowrap; }
+.song-usage:empty { display: none; }
 .resource-card { margin: 20px 0; }
 .resource-card h2 { margin-top: 0; }
 .resource-card iframe { width: 100%; min-height: 480px; border: 1px solid var(--line); border-radius: 12px; background: #f3f5f6; }
@@ -509,12 +517,13 @@ h1, h2, h3, h4, .brand-copy, .song-title, .category-name { font-family: Raleway,
   content: '';
   position: absolute;
   z-index: -1;
-  inset: 50% clamp(8px, 3vw, 42px) auto auto;
-  width: clamp(52px, 11vw, 132px);
-  aspect-ratio: 1;
-  background: var(--page-picto, url('/assets/sgdf/croix_scoute.svg')) center / 52% auto no-repeat,
+  inset: 0 clamp(8px, 3vw, 42px) 0 auto;
+  --page-icon-frame: clamp(64px, 11vw, 144px);
+  width: var(--page-icon-frame);
+  height: var(--page-icon-frame);
+  margin-block: auto;
+  background: var(--page-picto, url('/assets/sgdf/croix_scoute.svg')) center / clamp(32px, 5vw, 64px) auto no-repeat,
     url('/assets/sgdf/papier-blanc.svg') center / 100% 93% no-repeat;
-  transform: translateY(-50%) rotate(7deg);
 }
 main[data-page="library"] { --page-picto: url('/assets/sgdf/chant.svg'); }
 main[data-page="pedagogy"] { --page-picto: url('/assets/sgdf/destination2.svg'); }
@@ -595,7 +604,8 @@ body { background: var(--cream); }
 .nav { background: #eeeeef; color: var(--navy); border-right: 1px solid var(--line); }
 .nav a, .nav .icon-button, .nav-heading, .nav-divider, .nav-lock-btn { color: var(--navy); }
 .nav a { font-family: Raleway, Sarabun, sans-serif; font-size: .96rem; font-weight: 700; }
-.nav a .icon { width: 25px; height: 25px; }
+.nav a .icon { width: 32px; height: 32px; }
+.sidebar-collapsed .nav a .icon { width: 24px; height: 24px; }
 .nav .icon-button:hover, .nav-lock-btn:hover, .nav a:hover { background: var(--access-panel); color: var(--navy); }
 .nav a.active { background: white; color: var(--navy); border-color: var(--line); }
 .nav a.active .icon { color: var(--navy); }
@@ -683,6 +693,24 @@ button.danger:hover, .button.danger:hover { background: var(--red); }
 .access-panel .password-field { display: flex; align-items: center; gap: clamp(6px, 1.5vw, 18px); width: 100%; }
 .access-lock { width: clamp(28px, 5vw, 46px); flex-shrink: 0; }
 .access-panel input { min-width: 0; min-height: 51px; color: var(--navy); background: #bcc4c8; border-color: #b6bfc4; box-shadow: inset 0 2px 6px #0002; }
+.access-password-entry { flex: 1; min-width: 0; position: relative; }
+.templar-password { display: none; }
+.show-templar-password .access-password-entry:has(.templar-password:not(:empty)) input[type="password"] {
+  color: transparent;
+  caret-color: var(--navy);
+  font-family: monospace;
+  font-size: 20px;
+}
+.show-templar-password input[type="password"] + .templar-password:not(:empty) {
+  position: absolute;
+  inset: 0 12px;
+  display: block;
+  overflow: hidden;
+  pointer-events: none;
+  white-space: pre;
+  color: var(--navy);
+  font: 20px / 51px TemplierBastax, monospace;
+}
 .access-panel .icon-button { background: transparent; padding: 2px; min-width: 32px; flex-basis: 34px; }
 .access-panel .icon-button .icon { width: 30px; height: 30px; }
 .access-panel button[type="submit"] img { width: 24px; }

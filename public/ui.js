@@ -67,7 +67,7 @@ export function formatFrenchDate(value) {
 
 const pictograms = {
   prepare: 'croix_scoute', library: 'chant', saved: 'grimoire', pedagogy: 'destination2', churches: 'temple',
-  geste: 'bougie', admin: 'engrenage', search: 'loupe', trash: 'poubelle', close: 'a_eviter'
+  geste: 'bougie', admin: 'engrenage', search: 'loupe', close: 'a_eviter'
 };
 
 export function icon(name) {

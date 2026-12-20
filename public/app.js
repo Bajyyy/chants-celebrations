@@ -85,13 +85,16 @@ function showSiteLogin() {
         <div class="access-group"><img src="/assets/sgdf/Logo_blanc_horizontal.svg" alt="Scouts et Guides de France"><span>Mérovée &amp; Carolus<br>Noisy-le-Grand</span></div>
       </header>
       <div class="access-stage">
-        <img class="access-sheet" src="/assets/access/feuille-de-chant.svg" alt="">
+        <img class="access-sheet" src="/assets/access/feuille-de-chant-lowres.png" alt="">
         <form id="site-login-form" class="access-panel">
           <h1 id="site-login-title">Connecte-toi</h1>
           <label class="visually-hidden" for="site-password">Mot de passe du site</label>
           <div class="password-field">
             <img class="access-lock" src="/assets/access/cadenas.svg" alt="">
-            <input type="password" id="site-password" placeholder="Mot de passe" autocomplete="current-password" aria-describedby="site-login-error" required>
+            <div class="access-password-entry">
+              <input type="password" id="site-password" name="password" placeholder="Mot de passe" autocomplete="current-password" aria-describedby="site-login-error" required>
+              <span class="templar-password" aria-hidden="true"></span>
+            </div>
             <button type="button" class="icon-button" data-password-toggle="site-password" aria-label="Afficher le mot de passe" aria-pressed="false">${icon('eye')}</button>
           </div>
           <p id="site-login-error" role="alert"></p>
@@ -100,6 +103,21 @@ function showSiteLogin() {
       </div>
     </section>`;
   const form = document.querySelector('#site-login-form');
+  const passwordInput = form.elements.password;
+  const coded = form.querySelector('.templar-password');
+  const syncCode = () => {
+    coded.textContent = Array.from(passwordInput.value, character => {
+      const letter = character.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase();
+      return /^[A-Z]$/.test(letter) ? letter : '•';
+    }).join('');
+    coded.scrollLeft = passwordInput.scrollLeft;
+  };
+  document.fonts.load('20px TemplierBastax', 'ABC').then(fonts => {
+    if (!fonts.length) return;
+    for (const event of ['input', 'change', 'focus', 'scroll']) passwordInput.addEventListener(event, syncCode);
+    syncCode();
+    form.classList.add('show-templar-password');
+  }).catch(() => {});
   form.addEventListener('submit', async event => {
     event.preventDefault();
     const button = form.querySelector('[type=submit]');
@@ -107,7 +125,7 @@ function showSiteLogin() {
     try {
       await api('/api/site/login', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: form.querySelector('input').value })
+        body: JSON.stringify({ password: passwordInput.value })
       });
       await initWithLoginFallback();
     } catch (error) {
@@ -321,6 +339,12 @@ async function preparePage(name, preserveState = false) {
   });
 }
 
+function songUsageMarkup(song) {
+  const count = Number(song.usage_count);
+  return `<span class="song-usage" data-usage-song="${escapeHtml(song.id)}">${count > 0
+    ? `${count} ${count === 1 ? 'utilisation' : 'utilisations'}` : ''}</span>`;
+}
+
 function categoryCard(category) {
   const songs = category.decision?.incompatible ? [] : category.songs.filter(song => !song.decision.incompatible);
   const selected = state.selection.filter(item => item.category_id === category.id);
@@ -356,8 +380,9 @@ function categoryCard(category) {
         <div class="song-byline">${escapeHtml(song.author || 'Auteur non renseigné')}</div>
         ${song.psalm_occasion ? `<p class="song-byline">${escapeHtml(song.psalm_occasion)}</p>` : ''}
         ${song.psalm_for_day ? '<span class="song-badge">Psaume pour ce jour-là</span>' : ''}
-        ${discouraged ? `<p class="song-advice"><span class="song-badge">Déconseillé</span> ${escapeHtml(song.decision.matchedExpressions?.length ? `Contient « ${song.decision.matchedExpressions.join(' », « ')} » pour ce temps liturgique.` : song.decision.reason || 'Le choix reste possible.')}</p>` : ''}
+        ${discouraged ? `<p class="song-advice"><span class="song-badge">Déconseillé</span> ${escapeHtml(song.decision.matchedExpressions?.length ? `Contient « ${song.decision.matchedExpressions.join(' », « ')} »` : song.decision.reason || 'Le choix reste possible.')}</p>` : ''}
         ${liturgicalTagsMarkup(song.liturgical_tags)}
+        ${songUsageMarkup(song)}
       </div>
       <div class="toolbar">
         ${resourceLinksMarkup(song, true)}
@@ -380,7 +405,7 @@ function categoryCard(category) {
       <div>${selected.map(item => {
         const selectedSong = category.songs.find(song => song.id === item.song_id);
         return selectedSong
-          ? `<div><a class="song-title selected-song-title" href="#song/${encodeURIComponent(item.song_id)}">${escapeHtml(selectedSong.title)}</a>${resourceLinksMarkup(selectedSong, true)}</div>`
+          ? `<div><a class="song-title selected-song-title" href="#song/${encodeURIComponent(item.song_id)}">${escapeHtml(selectedSong.title)}</a>${songUsageMarkup(selectedSong)}${resourceLinksMarkup(selectedSong, true)}</div>`
           : '<span class="muted">Le chant choisi n’est plus disponible dans la bibliothèque.</span>';
       }).join('')}</div>
       <div class="toolbar">${multiple ? '' : `<button class="secondary" type="button" data-edit-selection="${escapeHtml(category.id)}">${icon('edit')} Modifier</button>`}<button class="danger" type="button" data-remove-category="${escapeHtml(category.id)}">${icon('trash')} Retirer</button></div>
@@ -483,7 +508,7 @@ function renderSummary() {
     const actions = node.querySelector(`[data-summary-actions="${index}"]`);
     if (!title || !actions) return;
     if (song) {
-      title.outerHTML = `<a class="song-title" data-song-title="${escapeHtml(item.song_id)}" href="#song/${encodeURIComponent(song.id)}">${escapeHtml(song.title)}</a>`;
+      title.outerHTML = `<a class="song-title" data-song-title="${escapeHtml(item.song_id)}" href="#song/${encodeURIComponent(song.id)}">${escapeHtml(song.title)}</a>${songUsageMarkup(song)}`;
       actions.innerHTML = `${resourceLinksMarkup(song, true)}
         <button class="icon-button order-button" type="button" data-move="${index}" data-direction="-1" aria-label="Déplacer vers le haut" ${index === 0 ? 'disabled' : ''}>↑</button>
         <button class="icon-button order-button" type="button" data-move="${index}" data-direction="1" aria-label="Déplacer vers le bas" ${index === state.selection.length - 1 ? 'disabled' : ''}>↓</button>
@@ -561,7 +586,7 @@ async function savePreparation() {
     state.revision = result.revision;
     history.replaceState(null, '', `#prepare/${result.id}`);
     toast('Préparation enregistrée.');
-    return true;
+    return result;
   } catch (error) {
     if (error.status === 409) {
       const notice = document.querySelector('#save-conflict');
@@ -605,7 +630,7 @@ async function exportPreparation() {
   const exportButton = document.querySelector('#export-preparation');
   if (exportButton) exportButton.disabled = true;
   try {
-    const response = await fetch(`/api/preparations/${state.preparationId}/export`, { method: 'POST' });
+    const response = await fetch(`/api/preparations/${saved.id}/export`, { method: 'POST' });
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
       if (data.code === 'SITE_AUTH_REQUIRED') showSiteLogin();
@@ -622,6 +647,14 @@ async function exportPreparation() {
     link.download = filename || `messe-${state.date}.zip`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+    await Promise.allSettled([...new Set(saved.selection.map(item => item.song_id))].map(async id => {
+      const song = await api(`/api/songs/${encodeURIComponent(id)}`);
+      const listed = state.songsById.get(id);
+      if (listed) listed.usage_count = song.usage_count;
+      document.querySelectorAll(`[data-usage-song="${CSS.escape(id)}"]`).forEach(badge => {
+        badge.outerHTML = songUsageMarkup(song);
+      });
+    }));
   } catch {
     toast('Le téléchargement du ZIP a été interrompu. Relancez l’export.');
   } finally {
@@ -672,6 +705,7 @@ async function libraryPage() {
           <a class="song-title" href="#song/${encodeURIComponent(song.id)}">${escapeHtml(song.title)}</a>
           <div class="song-byline">${escapeHtml(song.category_name)}${song.author ? ` · ${escapeHtml(song.author)}` : ''}${song.psalm_occasion ? ` · ${escapeHtml(song.psalm_occasion)}` : ''}</div>
           ${liturgicalTagsMarkup(song.liturgical_tags)}
+          ${songUsageMarkup(song)}
         </div>
         ${resourceLinksMarkup(song, true)}
       </article>`).join('')}</div></section>` : '';
@@ -696,7 +730,7 @@ async function songDetail(id, resourceSection = null) {
         <div><h1>${escapeHtml(song.title)}</h1>
           <p class="song-detail-meta">${escapeHtml(song.category_name)} · ${escapeHtml(song.author || 'Auteur non renseigné')}${song.psalm_occasion ? ` · ${escapeHtml(song.psalm_occasion)}` : ''}</p>
           ${liturgicalTagsMarkup(song.liturgical_tags)}
-          <small class="song-usage">${song.usage_count} ${song.usage_count === 1 ? 'utilisation' : 'utilisations'}</small>
+          ${songUsageMarkup(song)}
         </div>
         ${resourceLinksMarkup(song)}
       </div>

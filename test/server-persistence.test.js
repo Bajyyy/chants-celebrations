@@ -136,6 +136,7 @@ test('le démarrage, l’authentification, les fichiers et les sessions persiste
     assert.equal(preparationResponse.status, 201);
     const preparation = await preparationResponse.json();
     assert.equal((await request(`/api/preparations/${preparation.id}`)).status, 200);
+    assert.equal((await (await request(`/api/songs/${song.id}`)).json()).usage_count, 0);
 
     await stopServer(child);
     child = launchServer(port, directories);
@@ -149,6 +150,8 @@ test('le démarrage, l’authentification, les fichiers et les sessions persiste
     const exported = await afterRestart(`/api/preparations/${preparation.id}/export`, { method: 'POST' });
     assert.equal(exported.status, 200);
     const exportBuffer = Buffer.from(await exported.arrayBuffer());
+    const catalogSongs = await (await afterRestart('/api/songs?q=cafe')).json();
+    assert.equal(catalogSongs.find(item => item.id === song.id).usage_count, 1);
     assert.equal(exportBuffer.subarray(0, 2).toString('ascii'), 'PK');
     const exportArchive = await unzipper.Open.buffer(exportBuffer);
     const lyricsFile = exportArchive.files.find(file => file.path === 'Paroles.docx');
