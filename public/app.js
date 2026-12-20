@@ -81,22 +81,20 @@ function showSiteLogin() {
   app.innerHTML = `
     <section class="access-page" aria-labelledby="site-login-title">
       <header class="access-header">
-        <div class="access-wordmark">Feuille de chant maker <img src="/assets/access/cle-plate.svg" alt=""></div>
-        <div class="access-group"><img src="/assets/sgdf/Logo_blanc_horizontal.svg" alt="Scouts et Guides de France"><span>Mérovée &amp; Carolus<br>Noisy-le-Grand</span></div>
+        <div class="access-wordmark">Messe builder <img src="/assets/access/cle-plate.svg" alt=""></div>
+        <img class="access-group" src="/assets/access/logo-groupe-blanc.svg" alt="Scouts et Guides de France – Mérovée et Carolus, Noisy-le-Grand">
       </header>
       <div class="access-stage">
         <img class="access-sheet" src="/assets/access/feuille-de-chant-lowres.png" alt="">
         <form id="site-login-form" class="access-panel">
-          <h1 id="site-login-title">Connecte-toi</h1>
+          <h1 id="site-login-title">Connecte toi</h1>
           <label class="visually-hidden" for="site-password">Mot de passe du site</label>
           <div class="password-field">
             <img class="access-lock" src="/assets/access/cadenas.svg" alt="">
-            <div class="access-password-entry">
-              <input type="password" id="site-password" name="password" placeholder="Mot de passe" autocomplete="current-password" aria-describedby="site-login-error" required>
-              <span class="templar-password" aria-hidden="true"></span>
-            </div>
+            <input type="password" id="site-password" name="password" placeholder="Mot de passe" autocomplete="current-password" aria-describedby="site-login-error" required>
             <button type="button" class="icon-button" data-password-toggle="site-password" aria-label="Afficher le mot de passe" aria-pressed="false">${icon('eye')}</button>
           </div>
+          <div class="templar-password" aria-hidden="true"></div>
           <p id="site-login-error" role="alert"></p>
           <button type="submit"><img src="/assets/access/cle.svg" alt=""> Se connecter</button>
         </form>
@@ -105,30 +103,18 @@ function showSiteLogin() {
   const form = document.querySelector('#site-login-form');
   const passwordInput = form.elements.password;
   const coded = form.querySelector('.templar-password');
-  const activeCode = document.createElement('span');
-  activeCode.className = 'templar-caret';
-  const templarText = value => Array.from(value, character => {
-    const letter = character.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase();
-    return /^[A-Z]$/.test(letter) ? letter : '•';
-  }).join('');
   const syncCode = () => {
-    const { value, selectionStart, selectionEnd } = passwordInput;
-    if (!value) {
-      coded.replaceChildren();
-      return;
-    }
-    activeCode.textContent = templarText(value.slice(selectionStart, selectionEnd));
-    coded.replaceChildren(templarText(value.slice(0, selectionStart)), activeCode, templarText(value.slice(selectionEnd)));
-    const position = activeCode.offsetLeft + activeCode.offsetWidth;
-    if (position < coded.scrollLeft) coded.scrollLeft = position;
-    else if (position >= coded.scrollLeft + coded.clientWidth - 12) {
-      coded.scrollLeft = position - coded.clientWidth + 13;
-    }
+    coded.textContent = passwordInput.type === 'password'
+      ? Array.from(passwordInput.value, character => {
+        const letter = character.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase();
+        return /^[A-Z]$/.test(letter) ? letter : '•';
+      }).join('')
+      : '';
+    coded.scrollLeft = coded.scrollWidth;
   };
-  document.fonts.load('14px TemplierBastax', 'ABC').then(fonts => {
+  document.fonts.load('12px TemplierBastax', 'ABC').then(fonts => {
     if (!fonts.length) return;
-    for (const event of ['input', 'change', 'focus', 'select', 'keyup', 'click']) passwordInput.addEventListener(event, syncCode);
-    form.classList.add('show-templar-password');
+    for (const event of ['input', 'change', 'focus']) passwordInput.addEventListener(event, syncCode);
     syncCode();
   }).catch(() => {});
   form.addEventListener('submit', async event => {
@@ -244,7 +230,7 @@ document.addEventListener('click', event => {
     if (!input) return;
     const visible = input.type === 'password';
     input.type = visible ? 'text' : 'password';
-    if (!visible && input.closest('.show-templar-password')) input.dispatchEvent(new Event('input'));
+    if (input.id === 'site-password') input.dispatchEvent(new Event('input'));
     passwordButton.setAttribute('aria-pressed', String(visible));
     passwordButton.setAttribute('aria-label', visible ? 'Masquer le mot de passe' : 'Afficher le mot de passe');
     passwordButton.title = visible ? 'Masquer le mot de passe' : 'Afficher le mot de passe';

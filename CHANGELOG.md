@@ -1,8 +1,13 @@
 # Changelog
 
+## Messe builder — Maquette de connexion
+
+- Intègre le nouveau bandeau, les visuels de la maquette de connexion et le nom Messe builder.
+- Affiche une croix scoute bleue dans l’onglet du navigateur.
+
 ## 20/12/2026 — Connexion, bandeaux et entretien du dépôt
 
-- Affiche les caractères des Templiers dans un calque indépendant du rendu natif du champ de mot de passe, avec sélection et curseur visibles pendant la saisie.
+- Affiche les caractères des Templiers sous le champ de mot de passe pendant la saisie. Le champ conserve son masque, son curseur et sa sélection natifs.
 - Réserve une zone au tracé décoratif des bandeaux afin de garder les cartouches des icônes au-dessus, y compris pour les titres seuls.
 - Retire les visuels et symboles inutilisés, rassemble les migrations d’enrichissement qui suivent la même logique et actualise la documentation.
 

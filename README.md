@@ -1,4 +1,4 @@
-# Chants & Célébrations
+# Messe builder
 
 Application web responsive pour consulter une bibliothèque de chants, préparer et partager une messe, administrer les contenus et exporter les partitions. La [carte du projet](ARCHITECTURE.md) explique à quoi servent les principaux fichiers.
 
