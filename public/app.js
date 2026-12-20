@@ -110,13 +110,13 @@ function showSiteLogin() {
       const letter = character.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase();
       return /^[A-Z]$/.test(letter) ? letter : '•';
     }).join('');
-    coded.scrollLeft = passwordInput.scrollLeft;
+    coded.scrollLeft = coded.scrollWidth;
   };
-  document.fonts.load('20px TemplierBastax', 'ABC').then(fonts => {
+  document.fonts.load('14px TemplierBastax', 'ABC').then(fonts => {
     if (!fonts.length) return;
-    for (const event of ['input', 'change', 'focus', 'scroll']) passwordInput.addEventListener(event, syncCode);
-    syncCode();
+    for (const event of ['input', 'change', 'focus']) passwordInput.addEventListener(event, syncCode);
     form.classList.add('show-templar-password');
+    syncCode();
   }).catch(() => {});
   form.addEventListener('submit', async event => {
     event.preventDefault();
@@ -231,6 +231,7 @@ document.addEventListener('click', event => {
     if (!input) return;
     const visible = input.type === 'password';
     input.type = visible ? 'text' : 'password';
+    if (!visible && input.closest('.show-templar-password')) input.dispatchEvent(new Event('input'));
     passwordButton.setAttribute('aria-pressed', String(visible));
     passwordButton.setAttribute('aria-label', visible ? 'Masquer le mot de passe' : 'Afficher le mot de passe');
     passwordButton.title = visible ? 'Masquer le mot de passe' : 'Afficher le mot de passe';
@@ -345,6 +346,10 @@ function songUsageMarkup(song) {
     ? `${count} ${count === 1 ? 'utilisation' : 'utilisations'}` : ''}</span>`;
 }
 
+function songLabelsMarkup(song) {
+  return `<div class="song-labels">${liturgicalTagsMarkup(song.liturgical_tags)}${songUsageMarkup(song)}</div>`;
+}
+
 function categoryCard(category) {
   const songs = category.decision?.incompatible ? [] : category.songs.filter(song => !song.decision.incompatible);
   const selected = state.selection.filter(item => item.category_id === category.id);
@@ -381,8 +386,7 @@ function categoryCard(category) {
         ${song.psalm_occasion ? `<p class="song-byline">${escapeHtml(song.psalm_occasion)}</p>` : ''}
         ${song.psalm_for_day ? '<span class="song-badge">Psaume pour ce jour-là</span>' : ''}
         ${discouraged ? `<p class="song-advice"><span class="song-badge">Déconseillé</span> ${escapeHtml(song.decision.matchedExpressions?.length ? `Contient « ${song.decision.matchedExpressions.join(' », « ')} »` : song.decision.reason || 'Le choix reste possible.')}</p>` : ''}
-        ${liturgicalTagsMarkup(song.liturgical_tags)}
-        ${songUsageMarkup(song)}
+        ${songLabelsMarkup(song)}
       </div>
       <div class="toolbar">
         ${resourceLinksMarkup(song, true)}
@@ -405,7 +409,10 @@ function categoryCard(category) {
       <div>${selected.map(item => {
         const selectedSong = category.songs.find(song => song.id === item.song_id);
         return selectedSong
-          ? `<div><a class="song-title selected-song-title" href="#song/${encodeURIComponent(item.song_id)}">${escapeHtml(selectedSong.title)}</a>${songUsageMarkup(selectedSong)}${resourceLinksMarkup(selectedSong, true)}</div>`
+          ? `<div class="selected-song">
+              <div class="selected-song-heading"><a class="song-title" href="#song/${encodeURIComponent(item.song_id)}">${escapeHtml(selectedSong.title)}</a>${songUsageMarkup(selectedSong)}</div>
+              ${resourceLinksMarkup(selectedSong, true)}
+            </div>`
           : '<span class="muted">Le chant choisi n’est plus disponible dans la bibliothèque.</span>';
       }).join('')}</div>
       <div class="toolbar">${multiple ? '' : `<button class="secondary" type="button" data-edit-selection="${escapeHtml(category.id)}">${icon('edit')} Modifier</button>`}<button class="danger" type="button" data-remove-category="${escapeHtml(category.id)}">${icon('trash')} Retirer</button></div>
@@ -704,8 +711,7 @@ async function libraryPage() {
         <div class="song-main">
           <a class="song-title" href="#song/${encodeURIComponent(song.id)}">${escapeHtml(song.title)}</a>
           <div class="song-byline">${escapeHtml(song.category_name)}${song.author ? ` · ${escapeHtml(song.author)}` : ''}${song.psalm_occasion ? ` · ${escapeHtml(song.psalm_occasion)}` : ''}</div>
-          ${liturgicalTagsMarkup(song.liturgical_tags)}
-          ${songUsageMarkup(song)}
+          ${songLabelsMarkup(song)}
         </div>
         ${resourceLinksMarkup(song, true)}
       </article>`).join('')}</div></section>` : '';
@@ -729,8 +735,7 @@ async function songDetail(id, resourceSection = null) {
       <div class="song-detail-head">
         <div><h1>${escapeHtml(song.title)}</h1>
           <p class="song-detail-meta">${escapeHtml(song.category_name)} · ${escapeHtml(song.author || 'Auteur non renseigné')}${song.psalm_occasion ? ` · ${escapeHtml(song.psalm_occasion)}` : ''}</p>
-          ${liturgicalTagsMarkup(song.liturgical_tags)}
-          ${songUsageMarkup(song)}
+          ${songLabelsMarkup(song)}
         </div>
         ${resourceLinksMarkup(song)}
       </div>

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { ZipArchive } from 'archiver';
-import { Document, Packer, Paragraph, HeadingLevel, TextRun } from 'docx';
+import { Document, ExternalHyperlink, Packer, Paragraph, HeadingLevel, TextRun } from 'docx';
 import { db } from './database.js';
 import { fetchExternalPdf, localPartitionPath } from './partitions.js';
 import { psalmEntry } from './psalms.js';
@@ -48,10 +48,16 @@ export async function writePreparationArchive(zipPath, row, partitions) {
   partitions.forEach(({ song, source }, index) => {
     const authorLine = song.author ? ` — ${song.author}` : '';
     paragraphs.push(new Paragraph({ text: `${index + 1}. ${song.category_name} — ${song.title}${authorLine}`, heading: HeadingLevel.HEADING_2 }));
-    if (source && !song.lyrics?.trim()) paragraphs.push(new Paragraph({ text: `Lire les paroles et consulter la partition sur SOS Messe · ${source}` }));
-    else paragraphs.push(...lyricsToDocxParagraphs(song.lyrics));
-    if (song.lyrics?.trim() && song.lyrics_source_url) {
-      paragraphs.push(new Paragraph({ text: `Source des paroles · ${song.lyrics_source_url}` }));
+    const lyricsSource = song.lyrics_source_url?.trim() || source;
+    if (!song.lyrics?.trim() && /^https?:\/\//i.test(lyricsSource || '') && URL.canParse(lyricsSource)) {
+      paragraphs.push(new Paragraph({
+        children: [new ExternalHyperlink({
+          link: lyricsSource,
+          children: [new TextRun({ text: 'Lire les paroles à la source', style: 'Hyperlink' })]
+        })]
+      }));
+    } else {
+      paragraphs.push(...lyricsToDocxParagraphs(song.lyrics));
     }
   });
   const docx = await Packer.toBuffer(new Document({ sections: [{ children: paragraphs }] }));

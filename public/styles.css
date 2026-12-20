@@ -173,7 +173,13 @@ button:disabled, .button[aria-disabled="true"] { opacity: .58; cursor: not-allow
 .category-card details[open] summary::after { transform: rotate(225deg) translate(-2px, -1px); }
 .category-card summary:hover { background: var(--navy-soft); }
 .category-name { font-weight: 750; }
-.category-selected { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 17px 14px 48px; }
+.category-selected { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 17px 14px 48px; }
+.category-selected > :first-child { display: grid; gap: 12px; min-width: 0; }
+.selected-song { display: grid; gap: 8px; }
+.selected-song-heading, .song-labels { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.song-labels { margin-top: 8px; }
+.song-labels:not(:has(.liturgical-tags, .song-usage:not(:empty))) { display: none; }
+.song-labels .liturgical-tags { margin-top: 0; }
 .category-selected a { font-weight: 700; }
 .category-selected .toolbar { margin: 0; }
 .category-content { padding: 12px; border-top: 1px solid var(--line); background: #fbfcfd; }
@@ -207,9 +213,8 @@ button:disabled, .button[aria-disabled="true"] { opacity: .58; cursor: not-allow
 .resource-links.compact .resource-link, .resource-links.compact .resource-unavailable { min-height: 34px; padding: 6px; }
 .resource-links.compact .resource-link > span, .resource-links.compact .resource-unavailable > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
 .resource-links.compact .resource-link:focus-visible > span { position: static; width: auto; height: auto; clip: auto; }
-.selected-song-title { display: inline-block; margin-bottom: 5px; }
 .liturgical-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
-.liturgical-tag { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); background: #f6f8f9; font-size: .75rem; }
+.liturgical-tag, .song-usage { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); background: #f6f8f9; font-size: .75rem; }
 .liturgical-tag::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #72808b; }
 .liturgical-tag[data-season="advent"], .liturgical-tag[data-season="lent"] { color: var(--violet); }
 .liturgical-tag[data-season="advent"]::before, .liturgical-tag[data-season="lent"]::before { background: var(--violet); }
@@ -307,8 +312,9 @@ button:disabled, .button[aria-disabled="true"] { opacity: .58; cursor: not-allow
 #song-form [aria-invalid="true"] { box-shadow: 0 0 0 4px #b3291329; }
 .song-detail-head { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 18px; }
 .song-detail-meta { color: var(--muted); }
-.song-usage { display: inline-block; margin: 4px 0; padding: 2px 7px; border-radius: 999px; background: var(--navy-soft); color: var(--navy); font-size: .75rem; white-space: nowrap; }
+.song-usage { border-color: #b9d1df; background: #edf5fa; color: var(--navy); white-space: nowrap; }
 .song-usage:empty { display: none; }
+.summary-item .song-usage { margin-inline-start: 8px; }
 .resource-card { margin: 20px 0; }
 .resource-card h2 { margin-top: 0; }
 .resource-card iframe { width: 100%; min-height: 480px; border: 1px solid var(--line); border-radius: 12px; background: #f3f5f6; }
@@ -450,7 +456,7 @@ iframe { max-width: 100%; }
   .saved-actions > * { min-width:0; min-height:40px; padding:6px 5px; font-size:.76rem; white-space:normal; }
   .saved-actions .icon { width:16px; height:16px; }
   .preparation-song > .toolbar, .song-card > .resource-links { justify-content: flex-start; }
-  .category-selected { align-items: flex-start; flex-direction: column; padding: 0 14px 14px; }
+  .category-selected { align-items: flex-start; flex-direction: column; padding: 14px; }
   .summary-item { grid-template-columns: 24px minmax(0, 1fr); }
   .summary-actions { grid-column: 2; justify-content: flex-start; }
   .prepare-actions { justify-content: stretch; }
@@ -693,23 +699,25 @@ button.danger:hover, .button.danger:hover { background: var(--red); }
 .access-panel .password-field { display: flex; align-items: center; gap: clamp(6px, 1.5vw, 18px); width: 100%; }
 .access-lock { width: clamp(28px, 5vw, 46px); flex-shrink: 0; }
 .access-panel input { min-width: 0; min-height: 51px; color: var(--navy); background: #bcc4c8; border-color: #b6bfc4; box-shadow: inset 0 2px 6px #0002; }
-.access-password-entry { flex: 1; min-width: 0; position: relative; }
+.access-password-entry { flex: 1; min-width: 0; position: relative; isolation: isolate; container-type: inline-size; }
 .templar-password { display: none; }
 .show-templar-password .access-password-entry:has(.templar-password:not(:empty)) input[type="password"] {
   color: transparent;
   caret-color: var(--navy);
   font-family: monospace;
-  font-size: 20px;
+  font-size: 14px;
+  -webkit-text-fill-color: transparent;
 }
 .show-templar-password input[type="password"] + .templar-password:not(:empty) {
   position: absolute;
-  inset: 0 12px;
+  z-index: 1;
+  inset: 1px 13px;
   display: block;
   overflow: hidden;
   pointer-events: none;
   white-space: pre;
   color: var(--navy);
-  font: 20px / 51px TemplierBastax, monospace;
+  font: clamp(8px, 4.95cqi - 1.3px, 12px) / 49px TemplierBastax, monospace;
 }
 .access-panel .icon-button { background: transparent; padding: 2px; min-width: 32px; flex-basis: 34px; }
 .access-panel .icon-button .icon { width: 30px; height: 30px; }
