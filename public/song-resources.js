@@ -31,7 +31,7 @@ export function resourceLinksMarkup(song, compact = false) {
 const resourceTypes = {
   audio: { icon: 'audio', label: 'Audio', available: song => Boolean(safeHttpUrl(song.audio_url || song.youtube_url)) },
   pdf: { icon: 'pdf', label: 'Partition PDF', available: song => Boolean(song.pdf_filename || song.partition_url) && song.has_partition !== false },
-  lyrics: { icon: 'lyrics', label: 'Paroles', available: song => Boolean(song.lyrics?.trim()) }
+  lyrics: { icon: 'lyrics', label: 'Paroles', available: song => Boolean(song.lyrics?.trim() || safeHttpUrl(song.lyrics_source_url)) }
 };
 
 export function resourceActionMarkup(song, type) {
@@ -45,8 +45,10 @@ export function resourceActionMarkup(song, type) {
 }
 
 export function songLyricsMarkup(song) {
-  if (!song.lyrics?.trim()) return '<p class="empty">Paroles absentes pour ce chant.</p>';
   const source = safeHttpUrl(song.lyrics_source_url);
+  if (!song.lyrics?.trim()) return source
+    ? `<a class="button secondary" href="${escapeHtml(source)}" target="_blank" rel="noopener noreferrer">Lire les paroles à la source</a>`
+    : '<p class="empty">Paroles absentes pour ce chant.</p>';
   return `<div class="lyrics-content">${escapeHtml(song.lyrics)}</div>
     ${source ? `<p class="resource-source"><a href="${escapeHtml(source)}" target="_blank" rel="noopener noreferrer">Source des paroles</a></p>` : ''}`;
 }

@@ -4,6 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { normalizeLiturgicalTags } from './liturgical-tags.js';
+import { psalmCatalog } from './psalms.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const dataDirectory = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(__dirname, '..', 'data');
@@ -73,16 +74,17 @@ export const db = {
   }
 };
 
-export async function createDatabase({ beforeMigration } = {}) {
+export async function createDatabase({ beforeMigration, includeReferenceCatalog = true } = {}) {
   fs.mkdirSync(dataDirectory, { recursive: true });
   sqlite = await initSqlJs();
   if (fs.existsSync(dbFile)) {
     rawDb = new sqlite.Database(fs.readFileSync(dbFile));
     const hasMigrations = rawDb.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='migrations'").length > 0;
+    const targetVersion = includeReferenceCatalog ? 15 : 14;
     const appliedCount = hasMigrations
-      ? rawDb.exec('SELECT COUNT(*) FROM migrations WHERE version BETWEEN 1 AND 14')[0].values[0][0]
+      ? rawDb.exec('SELECT COUNT(*) FROM migrations WHERE version BETWEEN 1 AND ?', [targetVersion])[0].values[0][0]
       : 0;
-    if (appliedCount < 14) await beforeMigration?.();
+    if (appliedCount < targetVersion) await beforeMigration?.();
   } else {
     rawDb = new sqlite.Database();
   }
@@ -178,6 +180,7 @@ export async function createDatabase({ beforeMigration } = {}) {
   applyMigration12();
   applyMigration13();
   applyMigration14();
+  if (includeReferenceCatalog) applyMigration15();
   save();
 }
 
@@ -582,6 +585,42 @@ function applyMigration14() {
     rawDb.run('ALTER TABLE liturgical_rules ADD COLUMN celebration_id TEXT REFERENCES celebrations(id)');
   }
   rawDb.run("INSERT INTO migrations (version, applied_at) VALUES (14, CURRENT_TIMESTAMP)");
+}
+
+function applyMigration15() {
+  if (rawDb.exec('SELECT version FROM migrations WHERE version = 15').length) return;
+  const add = rawDb.prepare(`
+    INSERT INTO songs (id, title, author, category_id, pdf_filename, partition_url, lyrics_source_url, validation_status, active, created_at, updated_at)
+    VALUES (?, ?, ?, 'psaume', '', ?, ?, 'draft', 1, ?, ?) ON CONFLICT(id) DO NOTHING
+  `);
+  const now = new Date().toISOString();
+  try {
+    for (const entry of psalmCatalog) {
+      add.run([entry.id, entry.title, entry.cycle ? `Année ${entry.cycle}` : 'Années A, B et C', entry.url, entry.url, now, now]);
+    }
+  } finally {
+    add.free();
+  }
+  const enrichments = JSON.parse(fs.readFileSync(new URL('./song-enrichment.json', import.meta.url), 'utf8'));
+  const saveAuthor = rawDb.prepare(`
+    UPDATE songs SET author = ?, updated_at = ?
+    WHERE id = ? AND title = ? AND pdf_filename = ? AND (author IS NULL OR trim(author) = '')
+  `);
+  const saveLyrics = rawDb.prepare(`
+    UPDATE songs SET lyrics = ?, lyrics_origin = 'reviewed', lyrics_source_url = COALESCE(lyrics_source_url, ?),
+      lyrics_status = 'filled', updated_at = ?
+    WHERE id = ? AND title = ? AND pdf_filename = ? AND (lyrics IS NULL OR trim(lyrics) = '')
+  `);
+  try {
+    for (const item of enrichments) {
+      if (item.author) saveAuthor.run([item.author, now, item.id, item.title, item.pdfFilename]);
+      if (item.lyrics) saveLyrics.run([item.lyrics, item.lyricsSource, now, item.id, item.title, item.pdfFilename]);
+    }
+  } finally {
+    saveAuthor.free();
+    saveLyrics.free();
+  }
+  rawDb.run('INSERT INTO migrations (version, applied_at) VALUES (15, CURRENT_TIMESTAMP)');
 }
 
 function seedCategories() {

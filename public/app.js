@@ -2,8 +2,9 @@ import { aelfReadingsUrl } from './aelf.js';
 import { gloriaRuleNotice, summarizeIncompatibilities } from './liturgical-notices.js';
 import { createAdminPage } from './admin.js';
 import { resourceActionMarkup, resourceLinksMarkup, safeHttpUrl, songLyricsMarkup, youtubeEmbed } from './song-resources.js';
-import { liturgicalTagOptions, liturgicalTagsMarkup } from './song-tags.js';
+import { liturgicalTagsMarkup } from './song-tags.js';
 import { confirmAction, escapeHtml, formatFrenchDate, icon, toast } from './ui.js';
+import { showChurches, showPreparationGuide } from './info-pages.js';
 
 const app = document.querySelector('#app');
 const nav = document.querySelector('#nav');
@@ -78,21 +79,25 @@ function showSiteLogin() {
   navScrim.classList.remove('show');
   document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
   app.innerHTML = `
-    <section class="site-login card" aria-labelledby="site-login-title">
-      <div class="site-login-cover">
-        <img src="/assets/sgdf/logo-sgdf-blanc-horizontal.png" alt="Scouts et Guides de France">
-        <h1 id="site-login-title">Chants &amp;<br>Célébrations</h1>
+    <section class="access-page" aria-labelledby="site-login-title">
+      <header class="access-header">
+        <div class="access-wordmark">Feuille de chant maker <img src="/assets/access/cle-plate.svg" alt=""></div>
+        <div class="access-group"><img src="/assets/sgdf/Logo_blanc_horizontal.svg" alt="Scouts et Guides de France"><span>Mérovée &amp; Carolus<br>Noisy-le-Grand</span></div>
+      </header>
+      <div class="access-stage">
+        <img class="access-sheet" src="/assets/access/feuille-de-chant.webp" alt="">
+        <form id="site-login-form" class="access-panel">
+          <h1 id="site-login-title">Connecte-toi</h1>
+          <label class="visually-hidden" for="site-password">Mot de passe du site</label>
+          <div class="password-field">
+            <img class="access-lock" src="/assets/access/cadenas.svg" alt="">
+            <input type="password" id="site-password" placeholder="Mot de passe" autocomplete="current-password" aria-describedby="site-login-error" required>
+            <button type="button" class="icon-button" data-password-toggle="site-password" aria-label="Afficher le mot de passe" aria-pressed="false">${icon('eye')}</button>
+          </div>
+          <p id="site-login-error" role="alert"></p>
+          <button type="submit"><img src="/assets/access/cle.svg" alt=""> Se connecter</button>
+        </form>
       </div>
-      <form id="site-login-form" class="login-panel">
-        <h2>Accès au site</h2>
-        <label for="site-password">Mot de passe du site</label>
-        <div class="password-field">
-          <input type="password" id="site-password" autocomplete="current-password" aria-describedby="site-login-error" required>
-          <button type="button" class="icon-button" data-password-toggle="site-password" aria-label="Afficher le mot de passe" aria-pressed="false">${icon('eye')}</button>
-        </div>
-        <p id="site-login-error" role="alert"></p>
-        <button type="submit">${icon('lock')} Se connecter</button>
-      </form>
     </section>`;
   const form = document.querySelector('#site-login-form');
   form.addEventListener('submit', async event => {
@@ -111,7 +116,6 @@ function showSiteLogin() {
       button.disabled = false;
     }
   });
-  form.querySelector('input').focus();
 }
 
 document.querySelector('#site-logout').addEventListener('click', async () => {
@@ -158,7 +162,7 @@ async function route(name) {
   if (!siteAuthenticated) return;
   nav.classList.remove('open');
   navScrim.classList.remove('show');
-  const [routeName, resourceId, resourceSection] = name.split('/');
+  const [routeName, resourceId, resourceSection] = (name === 'guide' ? 'pedagogy' : name).split('/');
   setActive(routeName);
   app.dataset.page = routeName;
   window.scrollTo(0, 0);
@@ -167,8 +171,8 @@ async function route(name) {
     else if (routeName === 'library') await libraryPage();
     else if (routeName === 'song' && resourceId) await songDetail(resourceId, resourceSection);
     else if (routeName === 'saved') await savedPage();
-    else if (routeName === 'guide') await guidePage();
-    else if (routeName === 'pedagogy') await pedagogyPage();
+    else if (routeName === 'pedagogy') await showPreparationGuide(app, api);
+    else if (routeName === 'churches') await showChurches(app, api, toast);
     else if (routeName === 'geste') gestePage();
     else if (routeName === 'admin') await adminPage();
     else await preparePage('prepare');
@@ -258,7 +262,7 @@ async function preparePage(name, preserveState = false) {
   const readingsUrl = aelfReadingsUrl(state.date);
   const incompatibilities = summarizeIncompatibilities(state.categories, state.context);
   app.innerHTML = `
-    <div class="page-heading"><h1>Préparer une messe</h1><p class="page-intro">Choisissez une date, puis composez la célébration avec les chants disponibles.</p></div>
+    <div class="page-heading"><h1>Accueil</h1><p class="page-intro">Choisissez une date, puis composez la célébration avec les chants disponibles.</p></div>
     <div class="form-row prep-fields">
       <label>Date de messe<input id="mass-date"  type="date" value="${escapeHtml(state.date)}"></label>
       <label>Titre de la préparation<input id="mass-title" value="${escapeHtml(state.selectionTitle || preparationTitle(state.date))}" maxlength="200"></label>
@@ -337,6 +341,7 @@ function categoryCard(category) {
     ? `<p class="${categoryStatus === 'incompatible' || categoryStatus === 'discouraged' ? 'warning' : 'notice'} category-note">${escapeHtml(ruleNoticeText)}</p>`
     : '';
   const multiple = category.id === 'chants-scouts';
+  const hasPsalmForDay = category.id === 'psaume' && songs.some(song => song.psalm_for_day);
   const songCards = songs.length ? songs.map(song => {
     const entryId = state.selection.find(item => item.category_id === 'chant-entree')?.song_id;
     const entrySong = state.songsById.get(entryId);
@@ -345,11 +350,13 @@ function categoryCard(category) {
     const selectedHere = selected.some(item => item.song_id === song.id);
     const discouraged = song.decision.status === 'discouraged';
     const buttonText = alreadyEntry ? 'Déjà sélectionné' : selectedHere ? 'Sélectionné' : multiple ? 'Ajouter' : 'Choisir';
-    return `<article class="song-card preparation-song ${alreadyEntry ? 'selected-entry' : ''} ${discouraged ? 'discouraged' : ''}">
+    return `<article class="song-card preparation-song ${alreadyEntry ? 'selected-entry' : ''} ${discouraged ? 'discouraged' : ''} ${song.psalm_for_day ? 'psalm-today' : hasPsalmForDay ? 'psalm-alternative' : ''}">
       <div class="song-main">
         <a class="song-title" href="#song/${encodeURIComponent(song.id)}">${escapeHtml(song.title)}</a>
         <div class="song-byline">${escapeHtml(song.author || 'Auteur non renseigné')}</div>
-        ${discouraged ? `<p class="muted">${escapeHtml(song.decision.lyricsWarning || song.decision.reason || 'Déconseillé — le choix reste possible.')}</p>` : ''}
+        ${song.psalm_occasion ? `<p class="song-byline">${escapeHtml(song.psalm_occasion)}</p>` : ''}
+        ${song.psalm_for_day ? '<span class="song-badge">Psaume pour ce jour-là</span>' : ''}
+        ${discouraged ? `<p class="song-advice"><span class="song-badge">Déconseillé</span> ${escapeHtml(song.decision.matchedExpressions?.length ? `Contient « ${song.decision.matchedExpressions.join(' », « ')} » pour ce temps liturgique.` : song.decision.reason || 'Le choix reste possible.')}</p>` : ''}
         ${liturgicalTagsMarkup(song.liturgical_tags)}
       </div>
       <div class="toolbar">
@@ -586,7 +593,7 @@ async function exportPreparation() {
 async function libraryPage() {
   const categories = await api('/api/categories');
   app.innerHTML = `
-    <div class="page-heading"><h1>Bibliothèque de chants</h1><p class="page-intro">Recherchez un chant par titre ou auteur. Les ressources absentes sont indiquées.</p></div>
+    <div class="page-heading"><h1>Catalogue de chants</h1><p class="page-intro">Recherchez un chant par titre ou auteur. Les ressources absentes sont indiquées.</p></div>
     <section class="card" aria-label="Recherche et filtres">
       <div class="form-row">
         <label>Recherche<input id="search" type="search" value="${escapeHtml(libraryFilters.q)}" placeholder="Titre ou auteur"></label>
@@ -624,7 +631,7 @@ async function libraryPage() {
       const renderGroup = (title, items) => items.length ? `<section class="library-group"><h2>${title}</h2><div class="song-grid">${items.map(song => `<article class="song-card">
         <div class="song-main">
           <a class="song-title" href="#song/${encodeURIComponent(song.id)}">${escapeHtml(song.title)}</a>
-          <div class="song-byline">${escapeHtml(song.category_name)}${song.author ? ` · ${escapeHtml(song.author)}` : ''}</div>
+          <div class="song-byline">${escapeHtml(song.category_name)}${song.author ? ` · ${escapeHtml(song.author)}` : ''}${song.psalm_occasion ? ` · ${escapeHtml(song.psalm_occasion)}` : ''}</div>
           ${liturgicalTagsMarkup(song.liturgical_tags)}
         </div>
         ${resourceLinksMarkup(song, true)}
@@ -648,7 +655,7 @@ async function songDetail(id, resourceSection = null) {
     <article class="card song-detail-card">
       <div class="song-detail-head">
         <div><h1>${escapeHtml(song.title)}</h1>
-          <p class="song-detail-meta">${escapeHtml(song.category_name)} · ${escapeHtml(song.author || 'Auteur non renseigné')}</p>
+          <p class="song-detail-meta">${escapeHtml(song.category_name)} · ${escapeHtml(song.author || 'Auteur non renseigné')}${song.psalm_occasion ? ` · ${escapeHtml(song.psalm_occasion)}` : ''}</p>
           ${liturgicalTagsMarkup(song.liturgical_tags)}
           <small class="song-usage">${song.usage_count} ${song.usage_count === 1 ? 'utilisation' : 'utilisations'}</small>
         </div>
@@ -769,33 +776,6 @@ async function savedPage() {
     render();
   }));
   render();
-}
-
-async function guidePage() {
-  const content = await api('/api/liturgy/content');
-  const cards = Object.entries(content.seasons).map(([key, item]) => {
-    const omitted = item.omittedCategories.length
-      ? `<p><strong>Catégories omises :</strong> ${item.omittedCategories.map(name => escapeHtml(name === 'gloria' ? 'Gloria' : name === 'alleluia' ? 'Alléluia' : name)).join(', ')}</p>`
-      : '<p><strong>Catégories omises :</strong> aucune.</p>';
-    return `<article class="card guide-card"><span class="liturgical-tag" data-season="${escapeHtml(key)}">${escapeHtml(liturgicalTagOptions.find(tag => tag.id === key)?.label || item.title)}</span><h2>${escapeHtml(item.title)}</h2><p>${escapeHtml(item.description)}</p>${omitted}<p><strong>Privilégier :</strong> ${item.prefer.map(escapeHtml).join(', ')}.</p>${item.avoid.length ? `<p><strong>Éviter :</strong> ${item.avoid.map(escapeHtml).join(', ')}.</p>` : ''}</article>`;
-  }).join('');
-  const celebrations = Object.entries(content.celebrations).map(([, item]) => `<article class="card guide-card"><h2>${escapeHtml(item.title)}</h2><p>${escapeHtml(item.description)}</p>${item.omittedCategories.length ? `<p><strong>Catégories omises :</strong> ${item.omittedCategories.map(name => escapeHtml(name === 'gloria' ? 'Gloria' : 'Alléluia')).join(', ')}</p>` : ''}<p><strong>Privilégier :</strong> ${item.prefer.map(escapeHtml).join(', ')}.</p>${item.avoid?.length ? `<p><strong>Éviter :</strong> ${item.avoid.map(escapeHtml).join(', ')}.</p>` : ''}</article>`).join('');
-  app.innerHTML = `
-    <div class="page-heading"><h1>Guide liturgique</h1><p class="page-intro">Les temps liturgiques, leurs particularités et les orientations pour choisir les chants.</p></div>
-    <div class="grid guide-grid">${cards}</div>
-    <div class="section-heading"><h2>Fêtes et célébrations particulières</h2></div>
-    <div class="grid guide-grid">${celebrations}</div>
-  `;
-}
-
-async function pedagogyPage() {
-  const content = await api('/api/liturgy/content');
-  const cards = Object.entries(content.seasons).map(([key, item]) => `<article class="card guide-card"><span class="liturgical-tag" data-season="${escapeHtml(key)}">${escapeHtml(liturgicalTagOptions.find(tag => tag.id === key)?.label || item.title)}</span><h2>${escapeHtml(item.title)}</h2><p>${escapeHtml(item.description)}</p><p><strong>Privilégier :</strong> ${item.prefer.map(escapeHtml).join(', ')}.</p>${item.avoid.length ? `<p><strong>Éviter :</strong> ${item.avoid.map(escapeHtml).join(', ')}.</p>` : ''}</article>`).join('');
-  app.innerHTML = `<div class="page-heading"><h1>Comment préparer une messe</h1><p class="page-intro">Une méthode simple pour choisir les chants à partir de la date et du contexte liturgique.</p></div>
-    <article class="card page-note"><ol class="steps-list"><li>Choisir la date de la messe.</li><li>Lire le temps liturgique et la fête affichés automatiquement.</li><li>Choisir les chants requis, puis les chants facultatifs utiles.</li><li>Vérifier les catégories omises et conserver les sélections avant l’enregistrement ou l’export.</li></ol></article>
-    <div class="section-heading"><h2>Les temps liturgiques</h2></div>
-    <div class="grid guide-grid">${cards}</div>
-    <section class="card empty-content"><h2>Déroulé détaillé d’une messe</h2></section>`;
 }
 
 function gestePage() {

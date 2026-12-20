@@ -4,6 +4,7 @@ import { ZipArchive } from 'archiver';
 import { Document, Packer, Paragraph, HeadingLevel, TextRun } from 'docx';
 import { db } from './database.js';
 import { fetchExternalPdf, localPartitionPath } from './partitions.js';
+import { psalmEntry } from './psalms.js';
 
 export async function collectPreparationPartitions(selection, storageDirectory) {
   const partitions = [];
@@ -15,6 +16,11 @@ export async function collectPreparationPartitions(selection, storageDirectory) 
       continue;
     }
     const local = localPartitionPath(song.pdf_filename, storageDirectory);
+    const source = !local && psalmEntry(song.id)?.url;
+    if (source) {
+      partitions.push({ song, source });
+      continue;
+    }
     const remote = !local && song.partition_url ? await fetchExternalPdf(song.partition_url) : null;
     if (local || remote) partitions.push({ song, local, remote });
     else missingFiles.push(`Partition PDF absente, illisible ou inaccessible : ${song.title}`);
@@ -39,10 +45,11 @@ export async function writePreparationArchive(zipPath, row, partitions) {
     new Paragraph({ text: `Préparation de messe — ${row.title}`, heading: HeadingLevel.TITLE }),
     new Paragraph({ text: `Date : ${row.mass_date || 'Non renseignée'}` })
   ];
-  partitions.forEach(({ song }, index) => {
+  partitions.forEach(({ song, source }, index) => {
     const authorLine = song.author ? ` — ${song.author}` : '';
     paragraphs.push(new Paragraph({ text: `${index + 1}. ${song.category_name} — ${song.title}${authorLine}`, heading: HeadingLevel.HEADING_2 }));
-    paragraphs.push(...lyricsToDocxParagraphs(song.lyrics));
+    if (source && !song.lyrics?.trim()) paragraphs.push(new Paragraph({ text: `Lire les paroles et consulter la partition sur SOS Messe · ${source}` }));
+    else paragraphs.push(...lyricsToDocxParagraphs(song.lyrics));
     if (song.lyrics?.trim() && song.lyrics_source_url) {
       paragraphs.push(new Paragraph({ text: `Source des paroles · ${song.lyrics_source_url}` }));
     }
@@ -50,11 +57,12 @@ export async function writePreparationArchive(zipPath, row, partitions) {
   const docx = await Packer.toBuffer(new Document({ sections: [{ children: paragraphs }] }));
   const archive = new ZipArchive({ zlib: { level: 1 } });
   archive.on('warning', error => archive.destroy(error));
-  partitions.forEach(({ song, local, remote }, index) => {
+  partitions.forEach(({ song, local, remote, source }, index) => {
     const title = song.title.replace(/[<>:"/\\|?*\u0000-\u001F]/g, '-').trim();
-    const name = `${String(index + 1).padStart(2, '0')} - ${title}.pdf`;
-    if (local) archive.file(local, { name });
-    else archive.append(remote, { name });
+    const name = `${String(index + 1).padStart(2, '0')} - ${title}`;
+    if (local) archive.file(local, { name: `${name}.pdf` });
+    else if (source) archive.append(`[InternetShortcut]\r\nURL=${source}\r\n`, { name: `${name} - SOS Messe.url` });
+    else archive.append(remote, { name: `${name}.pdf` });
   });
   archive.append(docx, { name: 'Paroles.docx' });
   await Promise.all([pipeline(archive, fs.createWriteStream(zipPath)), archive.finalize()]);

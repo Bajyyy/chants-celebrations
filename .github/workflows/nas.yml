@@ -32,6 +32,7 @@ jobs:
           import fs from 'node:fs';
           import path from 'node:path';
           import initSqlJs from 'sql.js';
+          import { psalmCatalog } from './src/psalms.js';
 
           const base = 'http://127.0.0.1:3000';
           const headers = { 'X-Forwarded-Proto': 'https', 'Content-Type': 'application/json' };
@@ -49,8 +50,9 @@ jobs:
 
           const SQL = await initSqlJs();
           const seed = new SQL.Database(fs.readFileSync('/app/data/application.sqlite'));
-          const count = seed.exec('SELECT COUNT(*) FROM songs WHERE active = 1')[0].values[0][0];
+          const storedSongIds = new Set(seed.exec('SELECT id FROM songs WHERE active = 1')[0].values.flat());
           seed.close();
+          const count = storedSongIds.size + psalmCatalog.filter(entry => !storedSongIds.has(entry.id)).length;
           const response = await fetch(base + '/api/songs', { headers: { ...headers, Cookie: admin } });
           const songs = await response.json();
           assert.equal(response.status, 200);

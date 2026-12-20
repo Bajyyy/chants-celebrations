@@ -2,6 +2,7 @@ import { db } from './database.js';
 import { normalizeLiturgicalTags } from './liturgical-tags.js';
 import { contextLiturgicalTags, evaluateSelection, getLiturgicalContext, isRequiredCategory, isValidLiturgicalDate } from './liturgy.js';
 import { createPartitionLookup } from './partitions.js';
+import { psalmEntry, psalmForDay } from './psalms.js';
 
 const titleCollator = new Intl.Collator('fr', { sensitivity: 'base' });
 
@@ -45,6 +46,7 @@ function selectionData() {
 }
 
 function compareSongs(left, right) {
+  if (left.psalm_for_day !== right.psalm_for_day) return Number(right.psalm_for_day) - Number(left.psalm_for_day);
   const leftRank = left.decision.status === 'discouraged' ? 2 : left.matches_context_tag ? 0 : 1;
   const rightRank = right.decision.status === 'discouraged' ? 2 : right.matches_context_tag ? 0 : 1;
   return leftRank - rightRank || titleCollator.compare(left.title, right.title);
@@ -64,6 +66,8 @@ export function liturgySelection(date, celebrationId, storageDirectory) {
       usage_count: Number(song.usage_count || 0),
       matches_context_tag: normalizeLiturgicalTags(song.liturgical_tags).some(tag => contextTags.has(tag)),
       has_partition: partitionStatus(song).has_partition,
+      psalm_for_day: song.category_id === 'psaume' && psalmForDay(song.id, context),
+      psalm_occasion: psalmEntry(song.id)?.occasion,
       decision: evaluateSelection(context, rules, { categoryId: song.category_id, songId: song.id, songLyrics: song.lyrics })
     });
   }

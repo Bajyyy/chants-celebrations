@@ -20,6 +20,8 @@ import {
 } from './src/liturgy.js';
 import { LITURGICAL_TAGS, normalizeLiturgicalTags } from './src/liturgical-tags.js';
 import { LyricsSystem } from './src/lyrics-system.js';
+import { psalmEntry } from './src/psalms.js';
+import { churches } from './src/churches.js';
 import { getPreparationContext, getValidatedCelebration, liturgySelection, validateLiturgicalSelection } from './src/preparation-selection.js';
 import { createPartitionLookup, isReadablePdfBuffer, localPartitionPath, MAX_PDF_BYTES } from './src/partitions.js';
 import { collectPreparationPartitions, writePreparationArchive } from './src/preparation-export.js';
@@ -471,7 +473,7 @@ app.get('/api/songs', (req, res) => {
   const categoryFilter = categoryId ? 'AND s.category_id = ?' : '';
   const songs = db.prepare(`
     SELECT s.id, s.title, s.author, s.category_id, s.pdf_filename, s.partition_url, s.source_identity,
-           s.lyrics, s.audio_url, s.youtube_url, s.validation_status, s.active,
+           s.lyrics, s.lyrics_source_url, s.audio_url, s.youtube_url, s.validation_status, s.active,
            s.created_at, s.updated_at, s.liturgical_tags, s.secli_reference,
            COALESCE(s.usage_count, 0) AS usage_count,
            c.name AS category_name, c.kind AS category_kind, c.sort_order AS category_order
@@ -482,13 +484,14 @@ app.get('/api/songs', (req, res) => {
   const results = !q
     ? songs.sort((left, right) => titleCollator.compare(left.title, right.title))
     : songs.flatMap(song => {
-      if (!normalizeSearch(`${song.title} ${song.author || ''}`).includes(q)) return [];
+      if (!normalizeSearch(`${song.title} ${song.author || ''} ${psalmEntry(song.id)?.occasion || ''}`).includes(q)) return [];
       return [{ song, exactPrefix: normalizeSearch(song.title).startsWith(q) }];
     }).sort((left, right) => Number(right.exactPrefix) - Number(left.exactPrefix) ||
       titleCollator.compare(left.song.title, right.song.title)).map(({ song }) => song);
   const partitionStatus = createPartitionLookup(storageDirectory);
   res.json(results.map(song => ({
     ...song,
+    psalm_occasion: psalmEntry(song.id)?.occasion,
     has_partition: partitionStatus(song).has_partition
   })));
 });
@@ -681,6 +684,7 @@ app.get('/api/songs/:id', (req, res) => {
   if (!song) return sendError(res, 404, 'Chant introuvable.');
   res.json({
     ...song,
+    psalm_occasion: psalmEntry(song.id)?.occasion,
     usage_count: Number(song.usage_count || 0),
     ...createPartitionLookup(storageDirectory)(song)
   });
@@ -904,6 +908,35 @@ app.get('/api/liturgy/selection', (req, res) => {
 
 app.get('/api/liturgy/content', (_req, res) => {
   res.json({ seasons: LITURGICAL_CONTENT, celebrations: CELEBRATION_CONTENT });
+});
+
+app.get('/api/guide/mass-order', (req, res) => {
+  const directory = path.join(__dirname, 'src', 'assets', 'guide');
+  if (req.query.format === 'docx') return res.download(path.join(directory, 'deroule-de-messe-type.docx'));
+  const pdf = path.join(directory, 'deroule-de-messe-type.pdf');
+  if (req.query.download === '1') return res.download(pdf);
+  res.sendFile(pdf);
+});
+
+app.get('/api/churches', (req, res) => {
+  const settings = db.prepare("SELECT key, value FROM site_settings WHERE key LIKE 'church-sound:%'").all();
+  const soundByKey = new Map(settings.map(setting => [setting.key, setting.value]));
+  res.json({
+    canEdit: hasAdminAccess(req),
+    churches: churches.map(church => ({ ...church, sound: soundByKey.get(`church-sound:${church.id}`) || '' }))
+  });
+});
+
+app.put('/api/admin/churches/:id/sound', requireAdmin, (req, res) => {
+  const church = churches.find(item => item.id === req.params.id);
+  if (!church) return sendError(res, 404, 'Église introuvable.');
+  const sound = typeof req.body?.sound === 'string' ? req.body.sound.trim() : null;
+  if (sound === null || sound.length > 2000) return sendError(res, 400, 'La note de sonorisation doit contenir au plus 2 000 caractères.');
+  db.prepare(`
+    INSERT INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+  `).run(`church-sound:${church.id}`, sound, new Date().toISOString());
+  res.json({ sound });
 });
 
 app.get('/api/celebrations', (req, res) => {

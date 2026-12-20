@@ -65,6 +65,17 @@ export function formatFrenchDate(value) {
   }).format(new Date(`${value}T12:00:00.000Z`));
 }
 
+const pictograms = {
+  prepare: 'tente', library: 'chant', saved: 'grimoire', pedagogy: 'destination2', churches: 'temple',
+  geste: 'bougie', admin: 'engrenage', search: 'loupe', trash: 'poubelle', close: 'a_eviter',
+  audio: 'micro', pdf: 'feuille', lyrics: 'carnet_de_bord'
+};
+
 export function icon(name) {
+  const pictogram = pictograms[name];
+  if (pictogram) return `<span class="icon sgdf-icon" aria-hidden="true" style="--glyph:url('/assets/sgdf/${pictogram}.svg')"></span>`;
+  if (name === 'eye' || name === 'lock') {
+    return `<span class="icon sgdf-icon" aria-hidden="true" style="--glyph:url('/assets/access/${name === 'eye' ? 'oeil' : 'cadenas'}.svg')"></span>`;
+  }
   return `<svg class="icon" aria-hidden="true"><use href="#icon-${name}"></use></svg>`;
 }

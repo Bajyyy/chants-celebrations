@@ -121,7 +121,8 @@ function franceEpiphany(year) {
 }
 
 function franceBaptism(year) {
-  return addDays(franceEpiphany(year), 7);
+  const epiphany = franceEpiphany(year);
+  return addDays(epiphany, epiphany.getUTCDate() >= 7 ? 1 : 7);
 }
 
 function dateRangeContains(date, start, end) {
@@ -393,7 +394,7 @@ function sundayDescription(date, season, year, easter) {
   }
   if (season.key === 'ordinary') {
     const baptism = franceBaptism(year);
-    const firstOrdinarySunday = addDays(baptism, 7);
+    const firstOrdinarySunday = firstSundayOnOrAfter(addDays(baptism, 1));
     if (date < firstOrdinarySunday) return 'Dimanche du Baptême du Seigneur';
     const pentecost = addDays(easter, 49);
     if (date > pentecost) {
@@ -401,7 +402,7 @@ function sundayDescription(date, season, year, easter) {
       const number = 34 - Math.round((lastSundayBeforeAdvent - date) / (7 * DAY_MS));
       return `${number}e dimanche du temps ordinaire`;
     }
-    const number = Math.floor((date - baptism) / (7 * DAY_MS)) + 1;
+    const number = Math.floor((date - firstOrdinarySunday) / (7 * DAY_MS)) + 2;
     return `${number}e dimanche du temps ordinaire`;
   }
   return null;
@@ -611,14 +612,19 @@ export function analyzeLyricsForContext(context, lyrics) {
     if (/(^|[^a-z0-9])gloire[\s\p{P}]+a[\s\p{P}]+dieu([^a-z0-9]|$)/u.test(normalized)) {
       matched.push('Gloire à Dieu');
     }
-    if (/(^|[^a-z0-9])gloria([^a-z0-9]|$)/.test(normalized)) {
-      matched.push('Gloria');
-    }
+    if (/\bgloria[\s\p{P}]+in[\s\p{P}]+excelsis[\s\p{P}]+deo\b/u.test(normalized)) matched.push('Gloria in excelsis Deo');
+    else if (/\bgloria\b/.test(normalized)) matched.push('Gloria');
+    if (/\bpaix[\s\p{P}]+sur[\s\p{P}]+la[\s\p{P}]+terre[\s\p{P}]+aux[\s\p{P}]+hommes\b/u.test(normalized)) matched.push('Paix sur la terre aux hommes');
+    if (/\bet[\s\p{P}]+in[\s\p{P}]+terra[\s\p{P}]+pax\b/u.test(normalized)) matched.push('Et in terra pax');
   }
   if (alleluiaOmitted) {
-    if (/(^|[^a-z0-9])alleluia([^a-z0-9]|$)/.test(normalized)) {
-      matched.push('Alléluia');
+    if (/\b(?:alleluia|alleluya|halleluja|hallelujah)\b/.test(normalized)) {
+      matched.push(/\b(?:halleluja|hallelujah)\b/.test(normalized) && !/\ballelu[yi]a\b/.test(normalized) ? 'Hallelujah' : 'Alléluia');
     }
+  }
+  if (context.season === 'advent' && !context.hasOwnCelebration && !context.boundaryUncertain) {
+    if (/\bil[\s\p{P}]+est[\s\p{P}]+ne[\s\p{P}]+le[\s\p{P}]+divin[\s\p{P}]+enfant\b/u.test(normalized)) matched.push('Il est né le divin enfant');
+    if (/\baujourd[\s\p{P}]+hui[\s\p{P}]+un[\s\p{P}]+sauveur[\s\p{P}]+nous[\s\p{P}]+est[\s\p{P}]+ne\b/u.test(normalized)) matched.push('Aujourd’hui, un Sauveur nous est né');
   }
   return matched;
 }
@@ -632,7 +638,7 @@ export function evaluateSelection(context, rules, { categoryId, songId = null, s
   const lyricsRules = lyricsWarning ? [{
     id: `lyrics-expression-${songId}`,
     title: 'Expression inadaptée au temps liturgique',
-    nature: 'official',
+    nature: 'local',
     rule_kind: 'recommendation',
     status: 'discouraged',
     reason: lyricsWarning,

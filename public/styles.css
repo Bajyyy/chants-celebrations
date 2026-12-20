@@ -27,8 +27,8 @@
   color-scheme: light;
   --navy: #003a5d;
   --navy-deep: #003a5d;
-  --navy-soft: #e7f2f8;
-  --cream: #f2f6f8;
+  --navy-soft: #dce8ee;
+  --cream: #f2f4f5;
   --paper: #fff;
   --ink: #003a5d;
   --muted: #42637a;
@@ -37,9 +37,9 @@
   --green-soft: #edf5ef;
   --violet: #6e74aa;
   --violet-soft: #f1edf6;
-  --yellow: #896b23;
+  --yellow: #ff8300;
   --yellow-soft: #fbf5df;
-  --red: #b32913;
+  --red: #d03f15;
   --red-soft: #fbefec;
   --sidebar-width: 248px;
   font-family: Sarabun, system-ui, sans-serif;
@@ -497,15 +497,15 @@ h1, h2, h3, h4, .brand-copy, .song-title, .category-name { font-family: Raleway,
   inset: 50% clamp(8px, 3vw, 42px) auto auto;
   width: clamp(52px, 11vw, 132px);
   aspect-ratio: 1;
-  background: var(--page-picto, url('/assets/sgdf/picto-croix.png')) center / 52% auto no-repeat,
+  background: var(--page-picto, url('/assets/sgdf/croix_scoute.svg')) center / 52% auto no-repeat,
     url('/assets/sgdf/papier-blanc.png') center / 100% 93% no-repeat;
   transform: translateY(-50%) rotate(7deg);
 }
-main[data-page="library"] { --page-picto: url('/assets/sgdf/picto-chant.png'); }
-main[data-page="guide"], main[data-page="pedagogy"] { --page-picto: url('/assets/sgdf/picto-etoile.png'); }
-main[data-page="saved"] { --page-picto: url('/assets/sgdf/picto-tente.png'); }
-main[data-page="admin"] { --page-picto: url('/assets/sgdf/picto-promesse.png'); }
-main[data-page="geste"] { --page-picto: url('/assets/sgdf/picto-bougie.png'); }
+main[data-page="library"] { --page-picto: url('/assets/sgdf/chant.svg'); }
+main[data-page="pedagogy"] { --page-picto: url('/assets/sgdf/destination2.svg'); }
+main[data-page="saved"] { --page-picto: url('/assets/sgdf/tente.svg'); }
+main[data-page="admin"] { --page-picto: url('/assets/sgdf/engrenage.svg'); }
+main[data-page="geste"] { --page-picto: url('/assets/sgdf/bougie.svg'); }
 .page-heading h1 {
   font: 400 clamp(2.05rem, 5vw, 3.5rem) / 1.04 'Caveat Brush', Sarabun, sans-serif;
   letter-spacing: 0;
@@ -556,51 +556,133 @@ button:focus-visible, a:focus-visible { outline-color: #ff8300; }
   .reference-proposal dl { grid-template-columns: minmax(0, 1fr); gap: 5px; }
   .reference-proposal dd { margin-bottom: 8px; }
 }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+}
+
+/* Couleurs et pictogrammes de l’identité SGDF. */
+.sgdf-icon {
+  display: inline-block;
+  background: currentColor;
+  mask: var(--glyph) center / contain no-repeat;
+}
+:root {
+  --scout-blue: #0077b3;
+  --scout-orange: #ff8300;
+  --access-panel: #dce8ee;
+}
+body { background: var(--cream); }
+.topbar { background: var(--navy); color: white; border-bottom-color: var(--scout-blue); }
+.brand, .brand:hover, .menu-toggle { color: white; }
+.brand-separator { background: #ffffff60; }
+.brand-copy strong { font: 400 clamp(1.3rem, 3vw, 2rem) / 1 'Caveat Brush', Sarabun, sans-serif; }
+.topbar-picto { filter: brightness(0) invert(1); }
+.menu-toggle:hover { color: white; background: #ffffff26; }
+.nav { background: #eeeeef; color: var(--navy); border-right: 1px solid var(--line); }
+.nav a, .nav .icon-button, .nav-heading, .nav-divider, .nav-lock-btn { color: var(--navy); }
+.nav a { font-family: Raleway, Sarabun, sans-serif; font-size: .96rem; font-weight: 700; }
+.nav a .icon { width: 25px; height: 25px; }
+.nav .icon-button:hover, .nav-lock-btn:hover, .nav a:hover { background: var(--access-panel); color: var(--navy); }
+.nav a.active { background: white; color: var(--navy); border-color: var(--line); }
+.nav a.active .icon { color: var(--navy); }
+.nav-divider::before { background: var(--line); }
+.page-heading { background: var(--navy); }
+main[data-page="churches"] { --page-picto: url('/assets/sgdf/temple.svg'); }
+.card { border-color: var(--line); }
+.guide-card, .empty-content { border-left-color: var(--scout-blue); }
+.category-card summary, .resource-dialog-header { background: var(--access-panel); }
+button:hover, .button:hover { background: var(--scout-blue); }
+button.danger:hover, .button.danger:hover { background: var(--red); }
+.song-card.preparation-song.discouraged, .song-card.psalm-alternative {
+  background: #f2f3f4;
+  border-color: #d4d7da;
+}
+.song-card.psalm-alternative .song-title, .song-card.preparation-song.discouraged .song-title { color: var(--muted); }
+.song-card.psalm-today { border: 2px solid var(--scout-blue); background: #f2f8fb; }
+.song-badge {
+  display: inline-block;
+  border-radius: 999px;
+  padding: .18rem .58rem;
+  font-size: .8rem;
+  font-weight: 700;
+  color: var(--navy);
+  background: var(--access-panel);
+}
+.song-advice { margin: .35rem 0; color: var(--muted); }
+.song-advice .song-badge { background: #f1e4d7; }
+.info-disclosure > summary { cursor: pointer; font: 700 clamp(1rem, 2vw, 1.35rem) Raleway, sans-serif; }
+.info-disclosure[open] > summary { margin-bottom: 1.1rem; }
+.liturgical-map { display: block; width: min(100%, 950px); height: auto; margin: 0 auto 1.5rem; border-radius: 10px; }
+.church-card h2 { display: flex; align-items: center; gap: .55rem; margin-top: 0; }
+.church-card dl { margin-bottom: 0; }
+.church-card dt { font-weight: 700; }
+.church-card dd { margin: .15rem 0 .8rem; overflow-wrap: anywhere; }
+.church-card textarea { width: 100%; margin-bottom: .35rem; resize: vertical; }
+.church-sound { white-space: pre-wrap; }
+
 #site-login-error:empty { display: none; }
-#site-login-error { color: var(--red); }
+#site-login-error { color: var(--red); margin: .35rem 0; font-size: .9rem; }
 .site-locked .topbar, .site-locked .nav, .site-locked .nav-scrim { display: none; }
-.site-locked main {
-  min-height: 100svh;
-  width: 100%;
-  margin: 0;
-  grid-template-columns: minmax(0, 840px);
-  align-content: center;
-  background: #e7f2f8;
-}
-.site-login {
+.site-locked main { display: block; width: 100%; margin: 0; padding: 0; min-height: 100svh; }
+.access-page {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  overflow: hidden;
-  padding: 0;
-  box-shadow: 0 16px 42px #003a5d24;
+  min-height: 100svh;
+  grid-template-rows: auto 1fr;
+  background: var(--navy) url('/assets/access/accueil-fond.webp') center / cover no-repeat;
 }
-.site-login-cover {
-  padding: clamp(20px, 5vw, 52px);
+.access-header {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: clamp(14px, 4vw, 66px);
+  min-height: clamp(60px, 9svh, 90px);
+  padding: .65rem 1rem .8rem;
   color: white;
-  background: var(--navy) url('/assets/sgdf/chemin.png') left bottom 14px / 510px auto no-repeat;
+  background: var(--navy);
 }
-.site-login-cover img { width: 125px; display: block; margin-bottom: 18px; }
-.site-login-cover h1 {
-  color: inherit;
-  font: 400 clamp(2.4rem, 6vw, 4.25rem) / 1 'Caveat Brush', Sarabun, sans-serif;
-  letter-spacing: 0;
-  padding-bottom: 20px;
+.access-header::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -12px;
+  height: 16px;
+  background: var(--navy);
+  clip-path: polygon(0 0,100% 0,100% 51%,97% 60%,94% 54%,89% 83%,84% 61%,81% 75%,76% 57%,71% 76%,66% 57%,63% 86%,56% 79%,53% 91%,48% 67%,45% 88%,42% 76%,38% 97%,34% 64%,28% 78%,24% 54%,18% 68%,16% 57%,12% 72%,8% 59%,5% 74%,0 28%);
 }
-.site-login .login-panel { align-self: center; padding: clamp(18px, 4vw, 36px); }
-.site-login h2 { margin-top: 0; }
-.site-login form > button { margin-top: 16px; }
+.access-wordmark { display: flex; align-items: center; gap: .65rem; font: 400 clamp(1.4rem, 3vw, 2.6rem) / 1 'Caveat Brush', Sarabun, sans-serif; }
+.access-wordmark img, .access-panel button[type="submit"] img { filter: brightness(0) invert(1); }
+.access-wordmark img { width: clamp(25px, 3.65vw, 54px); }
+.access-group { display: flex; align-items: center; gap: .65rem; }
+.access-group img { width: clamp(76px, 10vw, 140px); height: 58px; object-fit: contain; }
+.access-group span { border-left: 1px solid #ffffff53; padding-left: .65rem; font-size: clamp(.55rem, 1.1vw, .75rem); line-height: 1.2; white-space: nowrap; }
+.access-stage { position: relative; display: grid; place-items: center; min-height: max(360px, 82svh); padding: 1.8rem 1rem; overflow: hidden; }
+.access-sheet { position: absolute; width: min(86vw, 76svh, 688px); height: auto; top: 53%; left: 50%; transform: translate(-50%, -50%); pointer-events: none; }
+.access-panel {
+  z-index: 1; width: min(100%, 410px); min-height: 293px;
+  display: grid; justify-items: center; align-content: center; gap: 12px;
+  padding: 24px clamp(14px, 2vw, 22px);
+  background: var(--access-panel); border: 2px solid var(--navy); border-radius: 30px;
+  box-shadow: 0 6px 20px #0005;
+}
+.access-panel h1 { margin: 0 0 25px; font-size: clamp(1.9rem, 5vw, 2.7rem); letter-spacing: -.025em; }
+.access-panel .password-field { display: flex; align-items: center; gap: clamp(6px, 1.5vw, 18px); width: 100%; }
+.access-lock { width: clamp(28px, 5vw, 46px); flex-shrink: 0; }
+.access-panel input { min-width: 0; min-height: 51px; color: var(--navy); background: #bcc4c8; border-color: #b6bfc4; box-shadow: inset 0 2px 6px #0002; }
+.access-panel .icon-button { background: transparent; padding: 2px; min-width: 32px; flex-basis: 34px; }
+.access-panel .icon-button .icon { width: 30px; height: 30px; }
+.access-panel button[type="submit"] img { width: 24px; }
 @media (max-width: 680px) {
-  .site-login { grid-template-columns: 1fr; }
-  .site-login-cover { padding-bottom: 27px; }
-  .site-login-cover img { width: 95px; margin-bottom: 8px; }
   .topbar-meta { display: none; }
   .brand-copy { max-width: none; overflow: hidden; }
   .sidebar-collapsed .nav-lock-btn span { display: inline; }
   .song-card { min-height: 122px; }
   .category-card { padding: 0; }
   .table-wrap { max-width: 100%; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+  .access-header { gap: .6rem; padding-inline: .5rem; }
+  .access-group img { width: 70px; height: auto; }
+  .access-group span { padding-left: .35rem; }
+  .access-sheet { width: min(114vw, 77svh); }
+  .access-panel { min-height: 245px; }
+  .access-panel h1 { margin-bottom: 12px; }
 }

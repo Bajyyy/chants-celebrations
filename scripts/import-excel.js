@@ -823,7 +823,7 @@ function importSourceRecords(report, dataDirectory, storageDirectory, allowProdu
   process.env.DATA_DIR = resolvedData;
 
   return import('../src/database.js').then(async ({ createDatabase, db }) => {
-    await createDatabase();
+    await createDatabase({ includeReferenceCatalog: false });
     const existingCount = db.prepare('SELECT COUNT(*) AS count FROM songs').get().count;
     if (existingCount > 0) {
       throw new Error(`La base de destination contient déjà ${existingCount} chants ; import initial annulé pour éviter un doublon.`);
