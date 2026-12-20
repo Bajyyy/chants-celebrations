@@ -93,18 +93,19 @@ function showSiteLogin() {
             <img class="access-lock" src="/assets/access/cadenas.svg" alt="">
             <input type="password" id="site-password" name="password" placeholder="Mot de passe" autocomplete="current-password" aria-describedby="site-login-error" required>
             <button type="button" class="icon-button" data-password-toggle="site-password" aria-label="Afficher le mot de passe" aria-pressed="false">${icon('eye')}</button>
+            <div class="templar-password" aria-hidden="true"><span></span></div>
+            <button type="submit"><img src="/assets/access/cle.svg" alt=""> Se connecter</button>
           </div>
-          <div class="templar-password" aria-hidden="true"></div>
           <p id="site-login-error" role="alert"></p>
-          <button type="submit"><img src="/assets/access/cle.svg" alt=""> Se connecter</button>
         </form>
       </div>
     </section>`;
   const form = document.querySelector('#site-login-form');
   const passwordInput = form.elements.password;
   const coded = form.querySelector('.templar-password');
+  const codedText = coded.querySelector('span');
   const syncCode = () => {
-    coded.textContent = passwordInput.type === 'password'
+    codedText.textContent = passwordInput.type === 'password'
       ? Array.from(passwordInput.value, character => {
         const letter = character.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase();
         return /^[A-Z]$/.test(letter) ? letter : '•';

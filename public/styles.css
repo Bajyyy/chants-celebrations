@@ -697,28 +697,34 @@ button.danger:hover, .button.danger:hover { background: var(--red); }
   box-shadow: 0 16px 40px #001e3259;
 }
 .access-panel h1 { margin: 0 0 16px; font-size: clamp(2rem, 4.2vw, 56px); font-weight: 800; line-height: 1; letter-spacing: -.5px; text-align: center; }
-.access-panel .password-field { display: grid; grid-template-columns: 56px minmax(0, var(--access-field-width)) 40px; justify-content: center; align-items: center; gap: 16px; width: 100%; }
+.access-panel .password-field { display: grid; grid-template-columns: 56px minmax(0, var(--access-field-width)) 40px; justify-content: center; align-items: center; gap: 0 16px; width: 100%; }
 .access-lock { width: 100%; height: auto; }
 .access-panel input { min-width: 0; min-height: 68px; padding: 0 14px; color: var(--navy); background: #c9d1d8; border: 2px solid var(--scout-blue); border-radius: 6px; font-size: 22px; }
 .access-panel input::placeholder { color: #8b959d; }
 .access-panel input:focus { background: white; border-color: var(--navy); }
 .templar-password {
-  width: 100%;
+  grid-column: 2;
+  container-type: inline-size;
   min-width: 0;
-  min-height: 16px;
   overflow: hidden;
-  margin-block: -16px -32px;
   pointer-events: none;
   white-space: pre;
-  text-align: safe center;
   color: var(--navy);
-  font: 12px / 16px TemplierBastax, monospace;
+}
+.templar-password span {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  min-height: 16px;
+  text-align: center;
+  font: clamp(7px, 4.9cqi, 12px) / 16px TemplierBastax, monospace;
 }
 .access-panel .icon-button { background: transparent; padding: 2px; min-width: 0; width: 100%; }
 .access-panel .icon-button .icon { width: 36px; max-width: 100%; height: 36px; }
 .access-panel button[type="submit"] {
-  min-height: 55px; width: min(100%, var(--access-field-width)); border-radius: 8px;
-  margin-left: 16px; padding-inline: 8px; background: var(--navy);
+  grid-column: 2;
+  min-height: 55px; width: 100%; border-radius: 8px;
+  padding-inline: 8px; background: var(--navy);
   font: 700 clamp(18px, 1.25vw, 24px) Raleway, Sarabun, sans-serif;
 }
 .access-panel button[type="submit"]:hover { background: var(--scout-blue); }
@@ -736,7 +742,7 @@ button.danger:hover, .button.danger:hover { background: var(--red); }
   .access-wordmark img { width: clamp(30px, 10vw, 40px); }
   .access-panel { min-height: 245px; padding: 28px 16px 22px; border-radius: 26px; }
   .access-panel h1 { margin-bottom: 0; }
-  .access-panel .password-field { grid-template-columns: 38px minmax(0, var(--access-field-width)) 34px; gap: 10px; }
+  .access-panel .password-field { grid-template-columns: 38px minmax(0, var(--access-field-width)) 34px; column-gap: 10px; }
   .access-panel input { min-height: 56px; padding-inline: 10px; font-size: 16px; }
-  .access-panel button[type="submit"] { min-height: 52px; width: min(232px, 100% - 92px); margin-left: 4px; }
+  .access-panel button[type="submit"] { min-height: 52px; }
 }
