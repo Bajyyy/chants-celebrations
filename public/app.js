@@ -91,9 +91,11 @@ function showSiteLogin() {
           <label class="visually-hidden" for="site-password">Mot de passe du site</label>
           <div class="password-field">
             <img class="access-lock" src="/assets/access/cadenas.svg" alt="">
-            <input type="password" id="site-password" name="password" placeholder="Mot de passe" autocomplete="current-password" aria-describedby="site-login-error" required>
+            <div class="access-password-entry">
+              <input type="password" id="site-password" name="password" placeholder="Mot de passe" autocomplete="current-password" aria-describedby="site-login-error" required>
+              <div class="templar-password" aria-hidden="true"><span></span></div>
+            </div>
             <button type="button" class="icon-button" data-password-toggle="site-password" aria-label="Afficher le mot de passe" aria-pressed="false">${icon('eye')}</button>
-            <div class="templar-password" aria-hidden="true"><span></span></div>
             <button type="submit"><img src="/assets/access/cle.svg" alt=""> Se connecter</button>
           </div>
           <p id="site-login-error" role="alert"></p>
