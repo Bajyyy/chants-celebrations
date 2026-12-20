@@ -80,7 +80,7 @@ export async function createDatabase({ beforeMigration, includeReferenceCatalog 
   if (fs.existsSync(dbFile)) {
     rawDb = new sqlite.Database(fs.readFileSync(dbFile));
     const hasMigrations = rawDb.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='migrations'").length > 0;
-    const targetVersion = includeReferenceCatalog ? 15 : 14;
+    const targetVersion = includeReferenceCatalog ? 16 : 14;
     const appliedCount = hasMigrations
       ? rawDb.exec('SELECT COUNT(*) FROM migrations WHERE version BETWEEN 1 AND ?', [targetVersion])[0].values[0][0]
       : 0;
@@ -180,7 +180,10 @@ export async function createDatabase({ beforeMigration, includeReferenceCatalog 
   applyMigration12();
   applyMigration13();
   applyMigration14();
-  if (includeReferenceCatalog) applyMigration15();
+  if (includeReferenceCatalog) {
+    applyMigration15();
+    applyMigration16();
+  }
   save();
 }
 
@@ -601,7 +604,18 @@ function applyMigration15() {
   } finally {
     add.free();
   }
-  const enrichments = JSON.parse(fs.readFileSync(new URL('./song-enrichment.json', import.meta.url), 'utf8'));
+  applySongEnrichment('./song-enrichment.json', now);
+  rawDb.run('INSERT INTO migrations (version, applied_at) VALUES (15, CURRENT_TIMESTAMP)');
+}
+
+function applyMigration16() {
+  if (rawDb.exec('SELECT version FROM migrations WHERE version = 16').length) return;
+  applySongEnrichment('./song-enrichment-followup.json', new Date().toISOString());
+  rawDb.run('INSERT INTO migrations (version, applied_at) VALUES (16, CURRENT_TIMESTAMP)');
+}
+
+function applySongEnrichment(filename, now) {
+  const enrichments = JSON.parse(fs.readFileSync(new URL(filename, import.meta.url), 'utf8'));
   const saveAuthor = rawDb.prepare(`
     UPDATE songs SET author = ?, updated_at = ?
     WHERE id = ? AND title = ? AND pdf_filename = ? AND (author IS NULL OR trim(author) = '')
@@ -611,16 +625,23 @@ function applyMigration15() {
       lyrics_status = 'filled', updated_at = ?
     WHERE id = ? AND title = ? AND pdf_filename = ? AND (lyrics IS NULL OR trim(lyrics) = '')
   `);
+  const saveLyricsLink = rawDb.prepare(`
+    UPDATE songs SET lyrics_source_url = ?, updated_at = ?
+    WHERE id = ? AND title = ? AND pdf_filename = ? AND (lyrics IS NULL OR trim(lyrics) = '')
+      AND (lyrics_source_url IS NULL OR trim(lyrics_source_url) = '')
+  `);
   try {
     for (const item of enrichments) {
-      if (item.author) saveAuthor.run([item.author, now, item.id, item.title, item.pdfFilename]);
-      if (item.lyrics) saveLyrics.run([item.lyrics, item.lyricsSource, now, item.id, item.title, item.pdfFilename]);
+      const identity = [item.id, item.title, item.pdfFilename];
+      if (item.author) saveAuthor.run([item.author, now, ...identity]);
+      if (item.lyrics) saveLyrics.run([item.lyrics, item.lyricsSource ?? null, now, ...identity]);
+      else if (item.lyricsSource) saveLyricsLink.run([item.lyricsSource, now, ...identity]);
     }
   } finally {
     saveAuthor.free();
     saveLyrics.free();
+    saveLyricsLink.free();
   }
-  rawDb.run('INSERT INTO migrations (version, applied_at) VALUES (15, CURRENT_TIMESTAMP)');
 }
 
 function seedCategories() {
