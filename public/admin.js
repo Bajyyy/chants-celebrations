@@ -17,7 +17,7 @@ export function createAdminPage(app, api, showSiteLogin) {
     const session = await api('/api/admin/session');
     if (!session.authenticated) {
       app.innerHTML = `<section class="admin-login-page">
-        <div class="page-heading"><h1>Administration</h1><p class="page-intro">Gestion réservée à l’administrateur.</p></div>
+        <div class="page-heading"><h1>Administration</h1><p class="page-intro">Gestion du site</p></div>
         <div class="admin-login-wrap">
           ${session.configured
             ? '<p class="notice login-notice" role="note">Accès réservé à l’administrateur.</p>'

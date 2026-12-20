@@ -674,7 +674,7 @@ async function exportPreparation() {
 async function libraryPage() {
   const categories = await api('/api/categories');
   app.innerHTML = `
-    <div class="page-heading"><h1>Catalogue de chants</h1><p class="page-intro">Recherchez un chant par titre ou auteur. Les ressources absentes sont indiquées.</p></div>
+    <div class="page-heading"><h1>Catalogue de chants</h1><p class="page-intro">Recherchez un chant par titre ou auteur.</p></div>
     <section class="card" aria-label="Recherche et filtres">
       <div class="form-row">
         <label>Recherche<input id="search" type="search" value="${escapeHtml(libraryFilters.q)}" placeholder="Titre ou auteur"></label>
