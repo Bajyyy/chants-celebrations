@@ -198,8 +198,8 @@ button:disabled, .button[aria-disabled="true"] { opacity: .58; cursor: not-allow
 .resource-unavailable { color: #64737d; background: #f2f4f5; }
 .resource-unavailable .icon { opacity: .7; }
 .resource-links.compact .resource-link, .resource-links.compact .resource-unavailable { min-height: 34px; padding: 6px; }
-.resource-links.compact .resource-link span, .resource-links.compact .resource-unavailable span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
-.resource-links.compact .resource-link:focus-visible span { position: static; width: auto; height: auto; clip: auto; }
+.resource-links.compact .resource-link > span, .resource-links.compact .resource-unavailable > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
+.resource-links.compact .resource-link:focus-visible > span { position: static; width: auto; height: auto; clip: auto; }
 .selected-song-title { display: inline-block; margin-bottom: 5px; }
 .liturgical-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
 .liturgical-tag { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); background: #f6f8f9; font-size: .75rem; }
@@ -217,8 +217,23 @@ button:disabled, .button[aria-disabled="true"] { opacity: .58; cursor: not-allow
 .library-group h2 { margin: 0 0 5px; }
 .summary-list { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; }
 .summary-item { display: grid; grid-template-columns: 30px minmax(0,1fr) auto; align-items: center; gap: 10px; padding: 13px; border: 1px solid var(--line); border-radius: 13px; background: white; }
-.summary-item.dragging { opacity: .4; }
+.summary-item { position: relative; }
+.summary-item.dragging { opacity: .45; }
+.summary-item:is(.drop-before, .drop-after)::after {
+  content: '';
+  position: absolute;
+  inset-inline: -1px;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--scout-blue);
+  pointer-events: none;
+}
+.summary-item.drop-before::after { top: -6px; }
+.summary-item.drop-after::after { bottom: -6px; }
 .drag-handle { color: var(--muted); cursor: grab; font-size: 1.2rem; }
+.summary-item.dragging .drag-handle { cursor: grabbing; }
+.category-card summary { scroll-margin-block-start: 100px; }
+.category-selected { overflow-anchor: none; }
 .summary-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; }
 .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0; border-bottom: 1px solid var(--line); }
 .tabs button { margin-bottom: -1px; border-radius: 10px 10px 0 0; color: var(--navy); background: transparent; }
@@ -498,12 +513,12 @@ h1, h2, h3, h4, .brand-copy, .song-title, .category-name { font-family: Raleway,
   width: clamp(52px, 11vw, 132px);
   aspect-ratio: 1;
   background: var(--page-picto, url('/assets/sgdf/croix_scoute.svg')) center / 52% auto no-repeat,
-    url('/assets/sgdf/papier-blanc.png') center / 100% 93% no-repeat;
+    url('/assets/sgdf/papier-blanc.svg') center / 100% 93% no-repeat;
   transform: translateY(-50%) rotate(7deg);
 }
 main[data-page="library"] { --page-picto: url('/assets/sgdf/chant.svg'); }
 main[data-page="pedagogy"] { --page-picto: url('/assets/sgdf/destination2.svg'); }
-main[data-page="saved"] { --page-picto: url('/assets/sgdf/tente.svg'); }
+main[data-page="saved"] { --page-picto: url('/assets/sgdf/grimoire.svg'); }
 main[data-page="admin"] { --page-picto: url('/assets/sgdf/engrenage.svg'); }
 main[data-page="geste"] { --page-picto: url('/assets/sgdf/bougie.svg'); }
 .page-heading h1 {
@@ -563,8 +578,7 @@ button:focus-visible, a:focus-visible { outline-color: #ff8300; }
 /* Couleurs et pictogrammes de l’identité SGDF. */
 .sgdf-icon {
   display: inline-block;
-  background: currentColor;
-  mask: var(--glyph) center / contain no-repeat;
+  object-fit: contain;
 }
 :root {
   --scout-blue: #0077b3;

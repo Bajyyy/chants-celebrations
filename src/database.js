@@ -80,7 +80,7 @@ export async function createDatabase({ beforeMigration, includeReferenceCatalog 
   if (fs.existsSync(dbFile)) {
     rawDb = new sqlite.Database(fs.readFileSync(dbFile));
     const hasMigrations = rawDb.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='migrations'").length > 0;
-    const targetVersion = includeReferenceCatalog ? 16 : 14;
+    const targetVersion = includeReferenceCatalog ? 17 : 14;
     const appliedCount = hasMigrations
       ? rawDb.exec('SELECT COUNT(*) FROM migrations WHERE version BETWEEN 1 AND ?', [targetVersion])[0].values[0][0]
       : 0;
@@ -183,6 +183,7 @@ export async function createDatabase({ beforeMigration, includeReferenceCatalog 
   if (includeReferenceCatalog) {
     applyMigration15();
     applyMigration16();
+    applyMigration17();
   }
   save();
 }
@@ -612,6 +613,12 @@ function applyMigration16() {
   if (rawDb.exec('SELECT version FROM migrations WHERE version = 16').length) return;
   applySongEnrichment('./song-enrichment-followup.json', new Date().toISOString());
   rawDb.run('INSERT INTO migrations (version, applied_at) VALUES (16, CURRENT_TIMESTAMP)');
+}
+
+function applyMigration17() {
+  if (rawDb.exec('SELECT version FROM migrations WHERE version = 17').length) return;
+  applySongEnrichment('./song-enrichment-remaining.json', new Date().toISOString());
+  rawDb.run('INSERT INTO migrations (version, applied_at) VALUES (17, CURRENT_TIMESTAMP)');
 }
 
 function applySongEnrichment(filename, now) {

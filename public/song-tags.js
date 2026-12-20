@@ -37,6 +37,6 @@ export function liturgicalTagsMarkup(value) {
   }
   const normalized = [...new Set(tags.map(tag => String(tag).trim()))]
     .map(tag => seasonLabels.get(tag)).filter(Boolean);
-  if (!normalized.length) return '<div class="liturgical-tags"><span class="muted">Association liturgique non renseignée</span></div>';
+  if (!normalized.length) return '';
   return `<div class="liturgical-tags">${normalized.map(tag => `<span class="liturgical-tag" data-season="${tag.color}">${tag.label}</span>`).join('')}</div>`;
 }

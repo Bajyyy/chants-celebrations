@@ -41,7 +41,7 @@ export async function showPreparationGuide(app, api) {
   });
 }
 
-export async function showChurches(app, api, toast) {
+export async function showChurches(app, api) {
   const data = await api('/api/churches');
   app.innerHTML = `<div class="page-heading"><h1>Églises de Noisy et Gournay</h1><p class="page-intro">Horaires habituels du dimanche. Consultez la paroisse pour les horaires exceptionnels.</p></div>
     <div class="grid guide-grid churches-grid">${data.churches.map(church => `
@@ -53,27 +53,8 @@ export async function showChurches(app, api, toast) {
           <dt>Contact paroissial</dt><dd>${escapeHtml(church.contact.name)}<br>
             <a href="tel:${church.contact.phone.replaceAll(' ', '')}">${escapeHtml(church.contact.phone)}</a><br>
             <a href="mailto:${escapeHtml(church.contact.email)}">${escapeHtml(church.contact.email)}</a></dd>
-          <dt>Sono</dt><dd>${data.canEdit ? `<form data-sound-church="${escapeHtml(church.id)}">
-            <textarea name="sound" aria-label="Sono pour ${escapeHtml(church.name)}" maxlength="2000" rows="3">${escapeHtml(church.sound)}</textarea>
-            <button type="submit" class="secondary">Enregistrer</button>
-          </form>` : `<span class="church-sound">${escapeHtml(church.sound || 'À renseigner')}</span>`}</dd>
+          <dt>Sono</dt><dd class="church-sound">${escapeHtml(church.sound || 'À renseigner')}</dd>
         </dl>
       </article>`).join('')}</div>
     <p class="muted"><a href="https://eglisenoisylegrandetgournay.catho93.fr/horaires/" target="_blank" rel="noopener">Voir les horaires sur le site de la paroisse</a></p>`;
-  app.querySelectorAll('[data-sound-church]').forEach(form => form.addEventListener('submit', async event => {
-    event.preventDefault();
-    const button = form.querySelector('button');
-    button.disabled = true;
-    try {
-      const { sound } = await api(`/api/admin/churches/${encodeURIComponent(form.dataset.soundChurch)}/sound`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sound: form.elements.sound.value })
-      });
-      form.elements.sound.value = sound;
-      toast('Note de sonorisation enregistrée.');
-    } catch (error) {
-      toast(error.data?.error || 'Enregistrement indisponible.');
-    } finally {
-      button.disabled = false;
-    }
-  }));
 }

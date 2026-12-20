@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 550 626">
+  <defs>
+    <path id="page" d="M200 1Q364 59 549 110C468 184 455 286 410 433Q390 542 308 625L1 444C94 365 86 264 96 186Q108 76 200 1Z"/>
+    <linearGradient id="paper" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#f8f3e8"/><stop offset=".62" stop-color="#e4ddd0"/><stop offset="1" stop-color="#fbf4e7"/>
+    </linearGradient>
+    <clipPath id="edge"><use href="#page"/></clipPath>
+    <path id="lines" d="M0 0h84m-84 6h98m-98 6h78m-78 6h92m-92 6h72m-72 6h51"/>
+  </defs>
+  <use href="#page" fill="url(#paper)"/>
+  <g clip-path="url(#edge)">
+    <path d="M65 193C138 198 201 219 223 280S249 338 315 369 444 416 397 487 308 583 223 578"
+          fill="none" stroke="#003a5d" stroke-width="5" stroke-dasharray="11 10" opacity=".55"/>
+    <g transform="translate(200 16) rotate(24) skewX(-5)" fill="#003a5d" font-family="Sarabun, sans-serif">
+      <text y="12" font-size="12" font-weight="700">Feuille de chant</text>
+      <text y="25" font-size="8">Chants &amp; Célébrations</text>
+      <g transform="translate(240 0) scale(.52)">
+        <path d="M0 18h16V0h13v18h16V8h11v32H45V30H29v17h12v11H5V47h11V30H0v10h-11V8H0z"/>
+      </g>
+      <g fill="#283540" font-size="8" font-weight="700">
+        <text y="56">Chant d’entrée</text>
+        <text x="146" y="106">Gloire à Dieu</text>
+        <text x="-6" y="170">Prière pénitentielle</text>
+        <text x="-12" y="230">Psaume</text>
+        <text x="146" y="277">Alléluia</text>
+        <text x="-18" y="340">Prière universelle</text>
+      </g>
+      <g fill="none" stroke="#283540" stroke-opacity=".46" stroke-linecap="round" stroke-width="1.25">
+        <use href="#lines" x="0" y="65"/>
+        <use href="#lines" x="146" y="115"/>
+        <use href="#lines" x="-6" y="180"/>
+        <use href="#lines" x="-12" y="240"/>
+        <use href="#lines" x="146" y="288"/>
+        <use href="#lines" x="146" y="329"/>
+        <path d="M-18 352h96"/>
+      </g>
+      <path transform="translate(204 371) scale(.66)" d="M0 18h16V0h13v18h16V8h11v32H45V30H29v17h12v11H5V47h11V30H0v10h-11V8H0z"/>
+    </g>
+  </g>
+</svg>

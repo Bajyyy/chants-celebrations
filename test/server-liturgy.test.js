@@ -247,13 +247,32 @@ test('les règles et célébrations publiées sont appliquées par les routes et
     const frenchDateRow = await frenchDatePreparation.json();
     const exportPreparation = await request(`/api/preparations/${frenchDateRow.id}/export`, { method: 'POST' });
     assert.equal(exportPreparation.status, 200);
-    assert.match(exportPreparation.headers.get('content-disposition'), /Messe 13 12 2027\.zip/);
+    assert.match(exportPreparation.headers.get('content-disposition'), /Messe 13\.12\.2027\.zip/);
     const exportBuffer = Buffer.from(await exportPreparation.arrayBuffer());
     assert.equal(exportBuffer.subarray(0, 2).toString('ascii'), 'PK');
     const zip = await unzipper.Open.buffer(exportBuffer);
     const names = zip.files.map(file => file.path);
     assert.ok(names.includes('Paroles.docx'));
     assert.ok(!names.includes('Paroles.txt'));
+    for (const [title, filename] of [
+      ['Messe du 15 février 2027 LJ', 'Messe 15.02.2027 LJ.zip'],
+      ['Chantez Noël 2027', 'Chantez Noël 2027.zip'],
+      ['Église et chœur', 'Église et chœur.zip']
+    ]) {
+      const create = await request('/api/preparations', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ title, mass_date: '2027-02-15', selection: [] })
+      });
+      assert.equal(create.status, 201);
+      const { id } = await create.json();
+      const response = await request(`/api/preparations/${id}/export`, { method: 'POST' });
+      assert.equal(response.status, 200);
+      const header = response.headers.get('content-disposition');
+      const encoded = header.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+      assert.equal(encoded ? decodeURIComponent(encoded) : header.match(/filename="([^"]+)"/)?.[1], filename);
+      await response.arrayBuffer();
+    }
 
     const deletePreparation = await request(`/api/preparations/${preparation.id}`, { method: 'DELETE' });
     assert.equal(deletePreparation.status, 200);

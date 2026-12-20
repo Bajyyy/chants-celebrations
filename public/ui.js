@@ -66,16 +66,15 @@ export function formatFrenchDate(value) {
 }
 
 const pictograms = {
-  prepare: 'tente', library: 'chant', saved: 'grimoire', pedagogy: 'destination2', churches: 'temple',
-  geste: 'bougie', admin: 'engrenage', search: 'loupe', trash: 'poubelle', close: 'a_eviter',
-  audio: 'micro', pdf: 'feuille', lyrics: 'carnet_de_bord'
+  prepare: 'croix_scoute', library: 'chant', saved: 'grimoire', pedagogy: 'destination2', churches: 'temple',
+  geste: 'bougie', admin: 'engrenage', search: 'loupe', trash: 'poubelle', close: 'a_eviter'
 };
 
 export function icon(name) {
   const pictogram = pictograms[name];
-  if (pictogram) return `<span class="icon sgdf-icon" aria-hidden="true" style="--glyph:url('/assets/sgdf/${pictogram}.svg')"></span>`;
+  if (pictogram) return `<img class="icon sgdf-icon" alt="" src="/assets/sgdf/${pictogram}.svg">`;
   if (name === 'eye' || name === 'lock') {
-    return `<span class="icon sgdf-icon" aria-hidden="true" style="--glyph:url('/assets/access/${name === 'eye' ? 'oeil' : 'cadenas'}.svg')"></span>`;
+    return `<img class="icon sgdf-icon" alt="" src="/assets/access/${name === 'eye' ? 'oeil' : 'cadenas'}.svg">`;
   }
   return `<svg class="icon" aria-hidden="true"><use href="#icon-${name}"></use></svg>`;
 }

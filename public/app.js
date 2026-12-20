@@ -85,7 +85,7 @@ function showSiteLogin() {
         <div class="access-group"><img src="/assets/sgdf/Logo_blanc_horizontal.svg" alt="Scouts et Guides de France"><span>Mérovée &amp; Carolus<br>Noisy-le-Grand</span></div>
       </header>
       <div class="access-stage">
-        <img class="access-sheet" src="/assets/access/feuille-de-chant.webp" alt="">
+        <img class="access-sheet" src="/assets/access/feuille-de-chant.svg" alt="">
         <form id="site-login-form" class="access-panel">
           <h1 id="site-login-title">Connecte-toi</h1>
           <label class="visually-hidden" for="site-password">Mot de passe du site</label>
@@ -172,7 +172,7 @@ async function route(name) {
     else if (routeName === 'song' && resourceId) await songDetail(resourceId, resourceSection);
     else if (routeName === 'saved') await savedPage();
     else if (routeName === 'pedagogy') await showPreparationGuide(app, api);
-    else if (routeName === 'churches') await showChurches(app, api, toast);
+    else if (routeName === 'churches') await showChurches(app, api);
     else if (routeName === 'geste') gestePage();
     else if (routeName === 'admin') await adminPage();
     else await preparePage('prepare');
@@ -420,8 +420,10 @@ function renderCategorySections() {
   }));
   document.querySelectorAll('[data-edit-selection]').forEach(button => button.addEventListener('click', () => {
     const details = button.closest('.category-card').querySelector('details');
+    const summary = details.querySelector('summary');
+    summary.focus({ preventScroll: true });
     details.open = true;
-    details.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    summary.scrollIntoView({ block: 'nearest' });
   }));
   document.querySelectorAll('[data-remove-category]').forEach(button => button.addEventListener('click', () => {
     state.selection = state.selection.filter(item => item.category_id !== button.dataset.removeCategory);
@@ -492,19 +494,54 @@ function renderSummary() {
       actions.innerHTML = `<span class="muted">Ressources indisponibles</span><button class="danger" type="button" data-remove="${index}">${icon('trash')} Retirer</button>`;
     }
   });
-  let dragged = null;
-  node.querySelectorAll('.summary-item').forEach(item => {
-    item.addEventListener('dragstart', () => { dragged = Number(item.dataset.index); item.classList.add('dragging'); });
-    item.addEventListener('dragend', () => item.classList.remove('dragging'));
-    item.addEventListener('dragover', event => event.preventDefault());
-    item.addEventListener('drop', event => {
-      event.preventDefault();
-      const target = Number(item.dataset.index);
-      if (dragged === null || dragged === target) return;
-      const [moved] = state.selection.splice(dragged, 1);
-      state.selection.splice(target, 0, moved);
-      renderSummary();
+  const list = node.querySelector('.summary-list');
+  const rows = [...list.children];
+  let dragged;
+  let marker;
+  let target;
+  const clearMarker = () => marker?.classList.remove('drop-before', 'drop-after');
+  list.addEventListener('dragstart', event => {
+    if (event.target.closest('a,button')) return;
+    dragged = event.target.closest('.summary-item');
+    if (!dragged) return;
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', dragged.dataset.index);
+    dragged.classList.add('dragging');
+  });
+  list.addEventListener('dragover', event => {
+    if (!dragged) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    clearMarker();
+    const next = rows.find(row => {
+      const bounds = row.getBoundingClientRect();
+      return event.clientY < bounds.top + bounds.height / 2;
     });
+    const boundary = next ? Number(next.dataset.index) : rows.length;
+    const from = Number(dragged.dataset.index);
+    target = boundary - Number(boundary > from);
+    marker = next || rows.at(-1);
+    if (target !== from) marker.classList.add(next ? 'drop-before' : 'drop-after');
+  });
+  list.addEventListener('dragleave', event => {
+    if (list.contains(event.relatedTarget)) return;
+    clearMarker();
+    target = undefined;
+  });
+  list.addEventListener('dragend', () => {
+    clearMarker();
+    dragged?.classList.remove('dragging');
+    dragged = undefined;
+    target = undefined;
+  });
+  list.addEventListener('drop', event => {
+    if (!dragged || target === undefined) return;
+    event.preventDefault();
+    const from = Number(dragged.dataset.index);
+    if (from === target) return;
+    const [moved] = state.selection.splice(from, 1);
+    state.selection.splice(target, 0, moved);
+    renderSummary();
   });
 }
 
@@ -579,7 +616,9 @@ async function exportPreparation() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    const filename = response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1];
+    const disposition = response.headers.get('Content-Disposition') || '';
+    const utf8Filename = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+    const filename = utf8Filename ? decodeURIComponent(utf8Filename) : disposition.match(/filename="([^"]+)"/)?.[1];
     link.download = filename || `messe-${state.date}.zip`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);

@@ -922,21 +922,8 @@ app.get('/api/churches', (req, res) => {
   const settings = db.prepare("SELECT key, value FROM site_settings WHERE key LIKE 'church-sound:%'").all();
   const soundByKey = new Map(settings.map(setting => [setting.key, setting.value]));
   res.json({
-    canEdit: hasAdminAccess(req),
-    churches: churches.map(church => ({ ...church, sound: soundByKey.get(`church-sound:${church.id}`) || '' }))
+    churches: churches.map(church => ({ ...church, sound: church.sound ?? soundByKey.get(`church-sound:${church.id}`) ?? '' }))
   });
-});
-
-app.put('/api/admin/churches/:id/sound', requireAdmin, (req, res) => {
-  const church = churches.find(item => item.id === req.params.id);
-  if (!church) return sendError(res, 404, 'Église introuvable.');
-  const sound = typeof req.body?.sound === 'string' ? req.body.sound.trim() : null;
-  if (sound === null || sound.length > 2000) return sendError(res, 400, 'La note de sonorisation doit contenir au plus 2 000 caractères.');
-  db.prepare(`
-    INSERT INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)
-    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
-  `).run(`church-sound:${church.id}`, sound, new Date().toISOString());
-  res.json({ sound });
 });
 
 app.get('/api/celebrations', (req, res) => {
@@ -1178,10 +1165,14 @@ app.post('/api/preparations/:id/export', async (req, res) => {
     await writePreparationArchive(zipPath, row, partitions);
     if (res.destroyed) return;
 
-    const date = String(row.mass_date || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    const frenchDate = date ? `${date[3]} ${date[2]} ${date[1]}` : 'sans-date';
+    const defaultTitle = preparationTitle(row.mass_date);
+    const title = row.title.trim();
+    const usesDefaultTitle = title === defaultTitle || title.startsWith(`${defaultTitle} `);
+    const datedTitle = `Messe ${row.mass_date.split('-').reverse().join('.')}`;
+    const exportTitle = usesDefaultTitle ? datedTitle + title.slice(defaultTitle.length) : title;
+    const filename = exportTitle.replace(/[<>:"/\\|?*\p{Cc}]/gu, '-').replace(/[. ]+$/, '') || datedTitle;
+    res.attachment(`${filename}.zip`);
     res.setHeader('Content-Type', 'application/zip');
-    res.setHeader('Content-Disposition', `attachment; filename="Messe ${frenchDate}.zip"`);
     res.setHeader('Content-Length', fs.statSync(zipPath).size);
     await pipeline(fs.createReadStream(zipPath), res);
 
