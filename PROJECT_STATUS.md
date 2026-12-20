@@ -4,9 +4,11 @@ L’application permet de consulter les chants et leurs ressources, de préparer
 
 ## Bibliothèque de référence
 
-- 251 fiches actives, dont 120 avec paroles et 168 avec un auteur renseigné.
-- 226 fichiers PDF locaux, associés à 249 fiches. Les deux autres fiches gardent leur lien d’origine.
-- Les prochaines mises à jour de la bibliothèque se font depuis l’administration.
+- La bibliothèque livrée contient 251 fiches historiques. Après application des migrations, 202 contiennent les paroles et 49 proposent un lien pour les consulter. Un crédit est renseigné sur 249 fiches.
+- Les deux crédits historiques encore à identifier concernent « Pardonne-nous Seigneur, nous sommes tes enfants » et « Notre Père, nous te supplions humblement ».
+- 226 fichiers PDF locaux sont associés à 249 fiches historiques. Les deux autres fiches gardent leur lien de partition d’origine.
+- 201 références SOS Messe complètent le catalogue. La préparation place le psaume du jour en tête selon la date et le cycle liturgique. Les références externes peuvent être intégrées au ZIP sous forme de raccourcis.
+- Les changements éditoriaux courants se font dans l’administration. Les notes de sonorisation se règlent dans [src/churches.js](src/churches.js).
 
 ## Repères
 

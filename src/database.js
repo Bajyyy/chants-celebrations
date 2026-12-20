@@ -182,8 +182,8 @@ export async function createDatabase({ beforeMigration, includeReferenceCatalog 
   applyMigration14();
   if (includeReferenceCatalog) {
     applyMigration15();
-    applyMigration16();
-    applyMigration17();
+    applyEnrichmentMigration(16, './song-enrichment-followup.json');
+    applyEnrichmentMigration(17, './song-enrichment-remaining.json');
   }
   save();
 }
@@ -609,16 +609,10 @@ function applyMigration15() {
   rawDb.run('INSERT INTO migrations (version, applied_at) VALUES (15, CURRENT_TIMESTAMP)');
 }
 
-function applyMigration16() {
-  if (rawDb.exec('SELECT version FROM migrations WHERE version = 16').length) return;
-  applySongEnrichment('./song-enrichment-followup.json', new Date().toISOString());
-  rawDb.run('INSERT INTO migrations (version, applied_at) VALUES (16, CURRENT_TIMESTAMP)');
-}
-
-function applyMigration17() {
-  if (rawDb.exec('SELECT version FROM migrations WHERE version = 17').length) return;
-  applySongEnrichment('./song-enrichment-remaining.json', new Date().toISOString());
-  rawDb.run('INSERT INTO migrations (version, applied_at) VALUES (17, CURRENT_TIMESTAMP)');
+function applyEnrichmentMigration(version, filename) {
+  if (rawDb.exec('SELECT version FROM migrations WHERE version = ?', [version]).length) return;
+  applySongEnrichment(filename, new Date().toISOString());
+  rawDb.run('INSERT INTO migrations (version, applied_at) VALUES (?, CURRENT_TIMESTAMP)', [version]);
 }
 
 function applySongEnrichment(filename, now) {

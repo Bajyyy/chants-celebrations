@@ -66,15 +66,12 @@ export function formatFrenchDate(value) {
 }
 
 const pictograms = {
-  prepare: 'croix_scoute', library: 'chant', saved: 'grimoire', pedagogy: 'destination2', churches: 'temple',
-  geste: 'bougie', admin: 'engrenage', search: 'loupe', close: 'a_eviter'
+  library: 'chant', pedagogy: 'destination2', churches: 'temple', admin: 'engrenage', search: 'loupe'
 };
 
 export function icon(name) {
   const pictogram = pictograms[name];
   if (pictogram) return `<img class="icon sgdf-icon" alt="" src="/assets/sgdf/${pictogram}.svg">`;
-  if (name === 'eye' || name === 'lock') {
-    return `<img class="icon sgdf-icon" alt="" src="/assets/access/${name === 'eye' ? 'oeil' : 'cadenas'}.svg">`;
-  }
+  if (name === 'eye') return '<img class="icon sgdf-icon" alt="" src="/assets/access/oeil.svg">';
   return `<svg class="icon" aria-hidden="true"><use href="#icon-${name}"></use></svg>`;
 }

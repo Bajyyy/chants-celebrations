@@ -4,16 +4,17 @@ Application web responsive pour consulter une bibliothèque de chants, préparer
 
 ## Fonctionnalités
 
-- Interface SGDF responsive, avec bibliothèque en cartes, guide liturgique, page Geste, fiches de chant et administration.
+- Interface SGDF responsive, avec catalogue en cartes, guide **Comment préparer une messe**, page **Geste**, horaires des églises et administration.
 - Recherche accent-insensible, filtres par catégorie et fiches détaillées avec paroles, partition PDF et lien audio.
 - Accès directs Audio/PDF/Paroles depuis la préparation, la bibliothèque et le récapitulatif; les ressources absentes sont signalées sans lien actif.
 - Préparations partagées par URL : création, enregistrement à chaque étape, réouverture, modification, suppression et gestion des conflits de révision.
 - Calendrier liturgique général français avec saisons, cycles, fêtes et solennités calculables. Les propres locaux inconnus restent signalés comme incertains.
 - Règles administrables avec les statuts recommandé, déconseillé et incompatible; seules les règles publiées sont appliquées.
 - Célébrations exceptionnelles soumises à validation administrative.
-- Export ZIP des partitions et de `Paroles.docx`. Une partition manquante ou illisible bloque l’export. Le compteur de chaque chant augmente après un envoi complet du ZIP.
+- Export ZIP des partitions et de `Paroles.docx`. Si les paroles manquent dans le document, il propose leur lien lorsqu’il est disponible. Une partition manquante ou illisible bloque l’export. Le compteur de chaque chant augmente après un envoi complet du ZIP.
 - Gestion des chants, catégories, règles locales et officielles, sauvegardes et mots de passe. Le formulaire de chant propose une recherche d’auteur, de vidéo et de paroles avec validation explicite.
-- 251 fiches de référence et 226 partitions PDF. Deux fiches conservent uniquement leur lien de partition externe. Le détail des contenus est dans [l’état du projet](PROJECT_STATUS.md).
+- 251 fiches historiques, 226 partitions PDF locales et 201 références de psaumes et cantiques SOS Messe. Le détail des contenus est dans [l’état du projet](PROJECT_STATUS.md).
+- Les notes de sonorisation de l’onglet **Églises de Noisy et Gournay** se renseignent avec le champ `sound` de [src/churches.js](src/churches.js). Les horaires habituels sont également consultables auprès de la paroisse. [Horaires de la paroisse](https://eglisenoisylegrandetgournay.catho93.fr/horaires/)
 - Sauvegardes ZIP contenant la base SQLite et tous les fichiers, avec manifeste SHA-256; restauration contrôlée et copie de sécurité.
 
 ## Technologies et données
@@ -120,5 +121,3 @@ Docker Compose démarre le site en Linux amd64. Il initialise la bibliothèque d
 Pour Render, conserver le service existant et fournir `NODE_ENV=production`, `PUBLIC_URL` (l’origine HTTPS réelle), `SESSION_SECRET`, ainsi que les mots de passe d’initialisation si nécessaire. Render fournit `PORT`. Pour le mode Node, la commande de build est `npm ci` et la commande de démarrage `npm start`. En mode Docker, conserver le `Dockerfile` et la cible `/api/health`. Le serveur crée une sauvegarde avant d’appliquer des migrations sur une base existante. Pour préparer une mise à jour, réaliser aussi une sauvegarde externe cohérente depuis l’instance active ou avec le serveur arrêté.
 
 Les procédures Docker, HTTPS et de mise à jour du QNAP sont dans le [guide de déploiement QNAP](DEPLOYMENT_QNAP.md).
-- Le catalogue SOS Messe référence les psaumes et cantiques des dimanches et fêtes par cycle A, B ou C. La préparation place les références du jour en tête des psaumes. Les fiches donnent accès aux partitions et au texte sur le site d’origine. Un export contenant un psaume lié inclut un raccourci vers sa fiche et l’adresse dans le document de paroles. [Index de SOS Messe](https://www.sos-messe.fr/index-des-antiennes/) · [Conditions d’utilisation](https://www.sos-messe.fr/mentions-legales-et-cookies/)
-- L’onglet **Églises de Noisy et Gournay** présente les horaires habituels du dimanche. Connectez-vous comme administrateur puis ouvrez cet onglet pour saisir les notes de sonorisation. [Horaires de la paroisse](https://eglisenoisylegrandetgournay.catho93.fr/horaires/)

@@ -1,5 +1,18 @@
 # Changelog
 
+## 20/12/2026 — Connexion, bandeaux et entretien du dépôt
+
+- Affiche les caractères des Templiers dans un calque indépendant du rendu natif du champ de mot de passe, avec sélection et curseur visibles pendant la saisie.
+- Réserve une zone au tracé décoratif des bandeaux afin de garder les cartouches des icônes au-dessus, y compris pour les titres seuls.
+- Retire les visuels et symboles inutilisés, rassemble les migrations d’enrichissement qui suivent la même logique et actualise la documentation.
+
+## Décembre 2026 — Catalogue et préparation des messes
+
+- Ajoute au catalogue les références SOS Messe et complète les paroles et crédits des chants historiques.
+- Fait remonter le psaume du jour, affiche les chants déconseillés et facilite leur sélection et leur réorganisation.
+- Ajoute les horaires des églises et le déroulé détaillé de la messe au guide de préparation.
+- Affiche les utilisations après les exports réussis et adapte le nom du ZIP au titre de la préparation. Le document Word garde un lien de consultation si les paroles manquent.
+
 ## 15/12/2026 — Nettoyage et organisation du code
 
 - Regroupe l’administration, les ressources des chants et les contrôles de préparation dans des fichiers dédiés.

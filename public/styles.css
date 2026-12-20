@@ -93,10 +93,6 @@ textarea:focus-visible, summary:focus-visible {
   border: 1px solid transparent; border-radius: 12px; color: #425654; text-decoration: none;
   font-size: .91rem; font-weight: 620; transition: background .15s, border-color .15s, color .15s;
 }
-.nav a .icon { width: 21px; height: 21px; }
-.nav a:hover { background: #e5e9e1; color: var(--navy-deep); }
-.nav a.active { border-color: #d7e2d9; background: #e4ede6; color: var(--navy-deep); }
-.nav a.active .icon { color: var(--green); }
 .nav-divider { display: flex; align-items: center; gap: 10px; margin: 20px 9px 3px; color: #7a847d; font-size: .69rem; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; }
 .nav-divider::before { content: ""; height: 1px; flex: 1; background: #d6d8d0; }
 .sidebar-collapsed .nav { width: 78px; }
@@ -484,26 +480,23 @@ iframe { max-width: 100%; }
 }
 /* SGDF — palette et typographies de la charte, pages 18 à 20. */
 h1, h2, h3, h4, .brand-copy, .song-title, .category-name { font-family: Raleway, Sarabun, sans-serif; }
-.topbar { background: white; border-bottom: 3px solid #0077b3; }
+.topbar { border-bottom-width: 3px; }
 .brand { min-width: 0; gap: clamp(8px, 2vw, 23px); }
 .brand-logo { width: clamp(74px, 9.5vw, 132px); height: 60px; object-fit: contain; }
-.brand-separator { height: 29px; width: 1px; background: var(--line); flex: 0 0 1px; }
+.brand-separator { height: 29px; width: 1px; flex: 0 0 1px; }
 .topbar-meta { margin-left: auto; }
 .topbar-picto { display: block; width: 43px; height: 43px; object-fit: contain; }
-.nav { background: var(--navy); color: white; border-right: 0; }
-.nav a, .nav .icon-button, .nav-heading, .nav-divider { color: white; }
 .nav .icon-button, .nav-lock-btn { background: transparent; }
-.nav .icon-button:hover, .nav-lock-btn:hover, .nav a:hover { background: #ffffff20; color: white; }
-.nav a.active { background: #fff; color: var(--navy); border-color: white; }
-.nav a.active .icon { color: #0077b3; }
-.nav-divider::before { background: #ffffff50; }
 .nav-footer { margin-top: auto; padding-top: 18px; }
 .nav-lock-btn { width: 100%; justify-content: start; padding-inline: 10px; }
 .sidebar-collapsed .nav-lock-btn span { display: none; }
 .page-heading {
+  --page-icon-frame: clamp(64px, 11vw, 144px);
+  --page-trail-height: 22px;
   position: relative;
   isolation: isolate;
   overflow: hidden;
+  min-height: calc(var(--page-icon-frame) + var(--page-trail-height) + 12px);
   padding: clamp(20px, 4vw, 42px) clamp(18px, 4vw, 42px);
   padding-right: clamp(72px, 17vw, 240px);
   border-radius: 8px 8px 20px 20px;
@@ -515,7 +508,7 @@ h1, h2, h3, h4, .brand-copy, .song-title, .category-name { font-family: Raleway,
   position: absolute;
   z-index: -1;
   inset: auto 0 0 0;
-  height: 22px;
+  height: var(--page-trail-height);
   background: url('/assets/sgdf/chemin.png') right center / auto 34px no-repeat;
   opacity: .8;
 }
@@ -523,8 +516,7 @@ h1, h2, h3, h4, .brand-copy, .song-title, .category-name { font-family: Raleway,
   content: '';
   position: absolute;
   z-index: -1;
-  inset: 0 clamp(8px, 3vw, 42px) 0 auto;
-  --page-icon-frame: clamp(64px, 11vw, 144px);
+  inset: 0 clamp(8px, 3vw, 42px) var(--page-trail-height) auto;
   width: var(--page-icon-frame);
   height: var(--page-icon-frame);
   margin-block: auto;
@@ -558,7 +550,6 @@ main[data-page="geste"] { --page-picto: url('/assets/sgdf/bougie.svg'); }
 }
 .admin-form > label + label { margin-top: 12px; }
 .resource-source { font-size: .9rem; margin-inline: 16px; }
-.category-card summary, .resource-dialog-header { background: #eef6fa; }
 .category-card summary:focus-visible { outline-offset: -4px; }
 .app-dialog, .resource-dialog { border-top: 5px solid #0077b3; }
 button:focus-visible, a:focus-visible { outline-color: #ff8300; }
@@ -600,7 +591,6 @@ button:focus-visible, a:focus-visible { outline-color: #ff8300; }
   --scout-orange: #ff8300;
   --access-panel: #dce8ee;
 }
-body { background: var(--cream); }
 .topbar { background: var(--navy); color: white; border-bottom-color: var(--scout-blue); }
 .brand, .brand:hover, .menu-toggle { color: white; }
 .brand-separator { background: #ffffff60; }
@@ -616,7 +606,6 @@ body { background: var(--cream); }
 .nav a.active { background: white; color: var(--navy); border-color: var(--line); }
 .nav a.active .icon { color: var(--navy); }
 .nav-divider::before { background: var(--line); }
-.page-heading { background: var(--navy); }
 main[data-page="churches"] { --page-picto: url('/assets/sgdf/temple.svg'); }
 .card { border-color: var(--line); }
 .guide-card, .empty-content { border-left-color: var(--scout-blue); }
@@ -647,7 +636,6 @@ button.danger:hover, .button.danger:hover { background: var(--red); }
 .church-card dl { margin-bottom: 0; }
 .church-card dt { font-weight: 700; }
 .church-card dd { margin: .15rem 0 .8rem; overflow-wrap: anywhere; }
-.church-card textarea { width: 100%; margin-bottom: .35rem; resize: vertical; }
 .church-sound { white-space: pre-wrap; }
 
 #site-login-error:empty { display: none; }
@@ -702,22 +690,36 @@ button.danger:hover, .button.danger:hover { background: var(--red); }
 .access-password-entry { flex: 1; min-width: 0; position: relative; isolation: isolate; container-type: inline-size; }
 .templar-password { display: none; }
 .show-templar-password .access-password-entry:has(.templar-password:not(:empty)) input[type="password"] {
-  color: transparent;
-  caret-color: var(--navy);
+  opacity: 0;
+  cursor: text;
   font-family: monospace;
   font-size: 14px;
-  -webkit-text-fill-color: transparent;
 }
 .show-templar-password input[type="password"] + .templar-password:not(:empty) {
   position: absolute;
-  z-index: 1;
-  inset: 1px 13px;
+  inset: 0;
   display: block;
   overflow: hidden;
+  padding-inline: 12px;
+  border: 1px solid #b6bfc4;
+  border-radius: 10px;
+  background: #bcc4c8;
+  box-shadow: inset 0 2px 6px #0002;
   pointer-events: none;
   white-space: pre;
   color: var(--navy);
   font: clamp(8px, 4.95cqi - 1.3px, 12px) / 49px TemplierBastax, monospace;
+}
+.access-password-entry:focus-within .templar-password {
+  outline: 2px solid var(--navy);
+  outline-offset: 2px;
+}
+.access-password-entry:focus-within .templar-caret {
+  background: #9eb4c3;
+}
+.access-password-entry:focus-within .templar-caret:empty {
+  border-inline-end: 1px solid currentColor;
+  margin-inline-end: -1px;
 }
 .access-panel .icon-button { background: transparent; padding: 2px; min-width: 32px; flex-basis: 34px; }
 .access-panel .icon-button .icon { width: 30px; height: 30px; }

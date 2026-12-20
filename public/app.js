@@ -105,16 +105,29 @@ function showSiteLogin() {
   const form = document.querySelector('#site-login-form');
   const passwordInput = form.elements.password;
   const coded = form.querySelector('.templar-password');
+  const activeCode = document.createElement('span');
+  activeCode.className = 'templar-caret';
+  const templarText = value => Array.from(value, character => {
+    const letter = character.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase();
+    return /^[A-Z]$/.test(letter) ? letter : '•';
+  }).join('');
   const syncCode = () => {
-    coded.textContent = Array.from(passwordInput.value, character => {
-      const letter = character.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase();
-      return /^[A-Z]$/.test(letter) ? letter : '•';
-    }).join('');
-    coded.scrollLeft = coded.scrollWidth;
+    const { value, selectionStart, selectionEnd } = passwordInput;
+    if (!value) {
+      coded.replaceChildren();
+      return;
+    }
+    activeCode.textContent = templarText(value.slice(selectionStart, selectionEnd));
+    coded.replaceChildren(templarText(value.slice(0, selectionStart)), activeCode, templarText(value.slice(selectionEnd)));
+    const position = activeCode.offsetLeft + activeCode.offsetWidth;
+    if (position < coded.scrollLeft) coded.scrollLeft = position;
+    else if (position >= coded.scrollLeft + coded.clientWidth - 12) {
+      coded.scrollLeft = position - coded.clientWidth + 13;
+    }
   };
   document.fonts.load('14px TemplierBastax', 'ABC').then(fonts => {
     if (!fonts.length) return;
-    for (const event of ['input', 'change', 'focus']) passwordInput.addEventListener(event, syncCode);
+    for (const event of ['input', 'change', 'focus', 'select', 'keyup', 'click']) passwordInput.addEventListener(event, syncCode);
     form.classList.add('show-templar-password');
     syncCode();
   }).catch(() => {});
