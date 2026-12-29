@@ -1,6 +1,6 @@
 # Messe builder
 
-Application web responsive pour consulter une bibliothèque de chants, préparer et partager une messe, administrer les contenus et exporter les partitions. La [carte du projet](ARCHITECTURE.md) explique à quoi servent les principaux fichiers.
+Application web responsive pour consulter une bibliothèque de chants, préparer et partager une messe, administrer les contenus et exporter les partitions. Pour reprendre le projet ou le transmettre, commencez par le [guide de passation](guides/00-PASSATION.md). La [carte du projet](ARCHITECTURE.md) explique à quoi servent les principaux fichiers.
 
 ## Fonctionnalités
 
@@ -42,7 +42,7 @@ Dans `.env`, définir un `ADMIN_PASSWORD` d’au moins 12 caractères, un `SITE_
 npm start
 ```
 
-Ouvrir `http://localhost:3000`. Au premier démarrage, `SITE_PASSWORD` et `ADMIN_PASSWORD` initialisent les deux accès. Après l’initialisation, les changements se font dans **Administration → Sécurité et sauvegardes**. Le serveur demande le mot de passe administrateur actuel. La rotation du mot de passe du site ferme l’accès aux deux niveaux. La rotation du mot de passe administrateur révoque les sessions administrateur.
+Ouvrir `http://localhost:3000`. `SITE_PASSWORD` et `ADMIN_PASSWORD` initialisent les accès absents de la base. Pour démarrer avec le catalogue fourni et deux nouveaux accès de test, utilisez la [copie locale isolée du guide de passation](guides/00-PASSATION.md#première-modification-du-code). Pour modifier des accès existants, passez par **Administration → Sécurité et sauvegardes** avec le mot de passe administrateur actuel. La rotation du mot de passe du site ferme l’accès aux deux niveaux. La rotation du mot de passe administrateur révoque les sessions administrateur.
 
 Mode développement avec redémarrage automatique :
 

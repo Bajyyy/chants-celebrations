@@ -23,6 +23,8 @@ Joins ces trois liens au message.
 - [Guide d’installation sur le NAS](https://github.com/Bajyyy/chants-celebrations/blob/finalisation-interface/guides/02-INSTALLER-SUR-LE-NAS.md)
 - [Guide de travail à deux](https://github.com/Bajyyy/chants-celebrations/blob/finalisation-interface/guides/03-MODIFIER-ET-DEPLOYER.md)
 
+Si la personne reprend la responsabilité du site, joins aussi le [guide de passation](00-PASSATION.md) et complète avec elle la liste des accès, de l’hébergement et des sauvegardes.
+
 Si l’adresse HTTPS du futur site est déjà choisie, communique-la aussi. Si tu veux reprendre les ajouts faits directement sur Render, télécharge une sauvegarde dans **Administration → Sécurité et sauvegardes**, puis transmets cette archive par un moyen privé. Le dépôt fournit déjà la bibliothèque de référence et ses PDF.
 
 Les clés privées, jetons GitHub, mots de passe et fichiers `.env` restent chez la personne ou la machine qui les utilise. Si le mot de passe correspondant à l’ancienne empreinte administrateur présente dans l’historique Git est encore utilisé sur un autre site, change-le avant d’accorder l’accès.
