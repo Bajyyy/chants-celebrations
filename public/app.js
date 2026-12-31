@@ -27,6 +27,37 @@ const state = {
   selectionTitle: '',
   titleIsCustom: false
 };
+let savedPreparationSnapshot = preparationSnapshot();
+
+function preparationDraft() {
+  return {
+    title: state.selectionTitle.trim() || preparationTitle(state.date),
+    mass_date: state.date,
+    selection: state.selection
+  };
+}
+
+function preparationSnapshot(draft = preparationDraft()) {
+  return JSON.stringify(draft);
+}
+
+function confirmUnsavedPreparation(event) {
+  event.preventDefault();
+  event.returnValue = true;
+}
+
+function updatePreparationWarning() {
+  if (preparationSnapshot() === savedPreparationSnapshot) {
+    window.removeEventListener('beforeunload', confirmUnsavedPreparation);
+  } else {
+    window.addEventListener('beforeunload', confirmUnsavedPreparation);
+  }
+}
+
+function markPreparationSaved(snapshot = preparationSnapshot()) {
+  savedPreparationSnapshot = snapshot;
+  updatePreparationWarning();
+}
 
 async function api(url, options = {}) {
   const signal = sessionRequests.signal;
@@ -69,6 +100,7 @@ function showSiteLogin() {
   state.celebrationId = null;
   state.selectionTitle = '';
   state.titleIsCustom = false;
+  markPreparationSaved();
   libraryFilters = { q: '', category: '', includeLyrics: false };
   document.body.classList.add('site-locked');
   nav.classList.remove('open');
@@ -260,6 +292,7 @@ async function preparePage(name, preserveState = false) {
     state.selectionTitle = row.title || '';
     state.titleIsCustom = Boolean(row.title && row.title !== preparationTitle(row.mass_date));
     state.celebrationId = row.celebration_id || null;
+    markPreparationSaved();
   } else if (!id && !preserveState) {
     state.date = '';
     state.preparationId = null;
@@ -268,6 +301,7 @@ async function preparePage(name, preserveState = false) {
     state.selectionTitle = '';
     state.titleIsCustom = false;
     state.celebrationId = null;
+    markPreparationSaved();
   }
   if (!state.date) {
     app.innerHTML = `${preparationFieldsMarkup()}
@@ -344,11 +378,13 @@ function bindPreparationFields() {
     state.selectionTitle = state.titleIsCustom ? currentTitle : '';
     state.date = date;
     state.celebrationId = null;
+    updatePreparationWarning();
     await preparePage(state.preparationId ? `prepare/${state.preparationId}` : 'prepare', true);
   });
   titleInput.addEventListener('input', () => {
     state.selectionTitle = titleInput.value;
     state.titleIsCustom = Boolean(titleInput.value.trim());
+    updatePreparationWarning();
   });
 }
 
@@ -489,6 +525,7 @@ function selectCategorySong(songId, categoryId) {
 }
 
 function renderSummary() {
+  updatePreparationWarning();
   const node = document.querySelector('#summary');
   if (!node) return;
   const missingRequired = state.categories
@@ -602,11 +639,11 @@ function renderSummary() {
 }
 
 async function savePreparation() {
+  const draft = preparationDraft();
+  const snapshot = preparationSnapshot(draft);
   const payload = {
-    title: document.querySelector('#mass-title')?.value.trim() || preparationTitle(state.date),
-    mass_date: state.date,
+    ...draft,
     celebration_id: state.celebrationId,
-    selection: state.selection,
     revision: state.revision
   };
   try {
@@ -615,6 +652,7 @@ async function savePreparation() {
       : await api('/api/preparations', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
     state.preparationId = result.id;
     state.revision = result.revision;
+    markPreparationSaved(snapshot);
     history.replaceState(null, '', `#prepare/${result.id}`);
     toast('Préparation enregistrée.');
     return result;
@@ -633,6 +671,7 @@ async function savePreparation() {
           state.selectionTitle = current.title;
           state.titleIsCustom = Boolean(current.title && current.title !== preparationTitle(current.mass_date));
           state.celebrationId = current.celebration_id;
+          markPreparationSaved();
           await preparePage(`prepare/${current.id}`, true);
         });
       }
