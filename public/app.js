@@ -3,13 +3,15 @@ import { gloriaRuleNotice, summarizeIncompatibilities } from './liturgical-notic
 import { createAdminPage } from './admin.js';
 import { resourceActionMarkup, resourceLinksMarkup, safeHttpUrl, songLyricsMarkup, youtubeEmbed } from './song-resources.js';
 import { liturgicalTagsMarkup } from './song-tags.js';
-import { confirmAction, escapeHtml, formatFrenchDate, icon, toast } from './ui.js';
+import { confirmAction, escapeHtml, formatFrenchDate, icon, readPreference, toast, writePreference } from './ui.js';
 import { showChurches, showPreparationGuide } from './info-pages.js';
 import { bindMassDate, massDateMarkup } from './mass-date.js';
+import { createSiteTour } from './site-tour.js';
 
 const app = document.querySelector('#app');
 const nav = document.querySelector('#nav');
 const navScrim = document.querySelector('#nav-scrim');
+const tour = createSiteTour({ app, nav, api });
 let timezone = 'Europe/Paris';
 let libraryFilters = { q: '', category: '', includeLyrics: false };
 let sessionRequests = new AbortController();
@@ -89,6 +91,7 @@ function formatFrenchDateTime(value) {
 let siteAuthenticated = false;
 
 function showSiteLogin() {
+  tour.close();
   siteAuthenticated = false;
   sessionRequests.abort();
   sessionRequests = new AbortController();
@@ -188,9 +191,9 @@ async function init() {
   if (!session.authenticated) return showSiteLogin();
   const config = await api('/api/config');
   timezone = config.timezone || timezone;
-  const savedSidebarState = localStorage.getItem('sidebar-collapsed');
+  const savedSidebarState = readPreference('sidebar-collapsed');
   const collapseSidebarByDefault = window.matchMedia('(max-width: 1100px)').matches;
-  setNavCollapsed(savedSidebarState === null ? collapseSidebarByDefault : savedSidebarState === 'true');
+  setNavCollapsed(savedSidebarState == null ? collapseSidebarByDefault : savedSidebarState === 'true');
   siteAuthenticated = true;
   document.body.classList.remove('site-locked');
   await route(location.hash.slice(1) || 'prepare');
@@ -198,7 +201,7 @@ async function init() {
 
 function setNavCollapsed(collapsed) {
   document.body.classList.toggle('sidebar-collapsed', collapsed);
-  localStorage.setItem('sidebar-collapsed', String(collapsed));
+  writePreference('sidebar-collapsed', String(collapsed));
   const button = document.querySelector('#sidebar-collapse');
   if (button) {
     const label = collapsed ? 'Déplier la navigation' : 'Rétracter la navigation';
@@ -222,7 +225,10 @@ async function route(name) {
   app.dataset.page = routeName;
   window.scrollTo(0, 0);
   try {
-    if (routeName === 'prepare') await preparePage(name);
+    if (routeName === 'prepare') {
+      await preparePage(name);
+      if (!resourceId && siteAuthenticated && app.dataset.page === 'prepare') tour.offer();
+    }
     else if (routeName === 'library') await libraryPage();
     else if (routeName === 'song' && resourceId) await songDetail(resourceId, resourceSection);
     else if (routeName === 'saved') await savedPage();
@@ -237,7 +243,10 @@ async function route(name) {
   }
 }
 
-window.addEventListener('hashchange', () => route(location.hash.slice(1) || 'prepare'));
+window.addEventListener('hashchange', () => {
+  tour.close();
+  route(location.hash.slice(1) || 'prepare');
+});
 document.querySelector('#menu-toggle').addEventListener('click', () => {
   const open = !nav.classList.contains('open');
   nav.classList.toggle('open', open);

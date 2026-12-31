@@ -40,6 +40,8 @@ Partage ce guide et le [message type d’invitation](01-QUOI-PARTAGER.md). L’a
 
 ### Comprendre la sélection et l’export
 
+- **Visite guidée** propose un exemple lors de la première arrivée sur l’accueil. **Terminer le tuto** mémorise ce choix dans le navigateur. Le menu permet de relancer la visite. La préparation d’exemple ne s’enregistre pas dans la bibliothèque des préparations.
+
 - **Pourquoi ce psaume ?** Le calendrier calcule la célébration et le cycle A, B ou C à partir de la date. Le cycle change au premier dimanche de l’Avent. Le [catalogue](../src/psalm-catalog.json) associe chaque référence à une célébration précise et, selon la fiche, à un cycle. Le champ Auteur « Année A » sert à l’affichage. Le 20 décembre 2026, par exemple, correspond au 4ᵉ dimanche de l’Avent en année B et recommande le Psaume 88.
 - **Que signifie un badge ?** Le psaume correspondant remonte dans la liste. Une règle peut déconseiller un chant et expliquer pourquoi, tout en laissant le choix possible. Une règle incompatible peut retirer un chant ou faire omettre une catégorie. Les règles locales demandent une validation avant publication. Sans correspondance exacte pour le psaume, aucune fiche ne reçoit le badge du jour.
 - **Enregistrer** conserve le titre, la date et l’ordre des chants dans la base. **Exporter en ZIP** enregistre d’abord la préparation puis vérifie ses partitions. Un chant obligatoire manquant déclenche une confirmation. Une partition requise et indisponible bloque l’export et le message indique le chant concerné.

@@ -58,6 +58,19 @@ export function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[char]));
 }
 
+export function readPreference(key) {
+  try { return localStorage.getItem(key); } catch { return undefined; }
+}
+
+export function writePreference(key, value) {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function formatFrenchDate(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ''))) return 'Date non renseignée';
   return new Intl.DateTimeFormat('fr-FR', {

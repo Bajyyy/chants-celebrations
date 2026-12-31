@@ -1,3 +1,5 @@
+import { icon } from './ui.js';
+
 function calendarDate(year, month, day) {
   const date = new Date(Date.UTC(2000, 0, 1));
   date.setUTCFullYear(year, month - 1, day);
@@ -39,8 +41,7 @@ export function massDateMarkup(date) {
           value="${displayDate(parseMassDate(date))}" aria-describedby="mass-date-format mass-date-error">
         <button type="button" class="icon-button" id="open-mass-calendar" aria-label="Ouvrir le calendrier"
           title="Ouvrir le calendrier" aria-haspopup="dialog" aria-controls="mass-calendar">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/>
-            <path d="M7 3v4m10-4v4M3 10h18m-13 5h2m4 0h2"/></svg>
+          ${icon('calendar')}
         </button>
       </div>
       <span class="visually-hidden" id="mass-date-format">Jour, mois, année. Huit chiffres.</span>
