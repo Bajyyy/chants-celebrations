@@ -894,9 +894,9 @@ function gestePage() {
     { title: 'Qu’est-ce qu’un geste ?', description: '', items: [['Comment le préparer ?', ''], ['Exemples et gestes précédents', '']] },
     { title: 'Qu’est-ce qu’une prière universelle ?', description: '', items: [['Comment la préparer ?', ''], ['Exemples de prières universelles', '']] }
   ];
-  app.innerHTML = `<div class="page-heading"><h1>Geste et prière universelle</h1></div>
+  app.innerHTML = `<div class="page-heading"><h1>Geste et Prière Universelle</h1></div>
     ${sections.map((section, index) => `<section class="geste-section" aria-labelledby="geste-section-${index}">
-      <article class="card"><h2 id="geste-section-${index}">${escapeHtml(section.title)}</h2><p class="guide-text">${escapeHtml(section.description || 'Texte à venir.')}</p></article>
+      <header class="geste-intro"><h2 id="geste-section-${index}">${escapeHtml(section.title)}</h2><p class="guide-text">${escapeHtml(section.description || 'Texte à venir.')}</p></header>
       ${section.items.map(([label, content]) => `<details class="card info-disclosure">
         <summary>${escapeHtml(label)}</summary><p class="guide-text">${escapeHtml(content || 'Contenu à venir.')}</p>
       </details>`).join('')}
