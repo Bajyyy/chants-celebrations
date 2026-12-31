@@ -470,6 +470,7 @@ app.get('/api/songs', (req, res) => {
   const q = normalizeSearch(req.query.q);
   if (q.length > 200) return sendError(res, 400, 'La recherche ne peut pas dépasser 200 caractères.');
   const categoryId = String(req.query.category || '');
+  const includeLyrics = req.query.include_lyrics === 'true';
   const categoryFilter = categoryId ? 'AND s.category_id = ?' : '';
   const songs = db.prepare(`
     SELECT s.id, s.title, s.author, s.category_id, s.pdf_filename, s.partition_url, s.source_identity,
@@ -484,7 +485,9 @@ app.get('/api/songs', (req, res) => {
   const results = !q
     ? songs.sort((left, right) => titleCollator.compare(left.title, right.title))
     : songs.flatMap(song => {
-      if (!normalizeSearch(`${song.title} ${song.author || ''} ${psalmEntry(song.id)?.occasion || ''}`).includes(q)) return [];
+      const fields = [song.title, song.author];
+      if (includeLyrics) fields.push(song.lyrics);
+      if (!fields.some(value => normalizeSearch(value).includes(q))) return [];
       return [{ song, exactPrefix: normalizeSearch(song.title).startsWith(q) }];
     }).sort((left, right) => Number(right.exactPrefix) - Number(left.exactPrefix) ||
       titleCollator.compare(left.song.title, right.song.title)).map(({ song }) => song);

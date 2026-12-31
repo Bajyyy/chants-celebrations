@@ -121,6 +121,10 @@ test('le démarrage, l’authentification, les fichiers et les sessions persiste
     assert.equal(createdSongResponse.status, 201);
     const song = await createdSongResponse.json();
     assert.ok((await (await request('/api/songs?q=cafe')).json()).some(item => item.id === song.id));
+    const search = async include => (await (await request(`/api/songs?q=premier+couplet${include ? '&include_lyrics=true' : ''}`)).json())
+      .some(item => item.id === song.id);
+    assert.equal(await search(false), false);
+    assert.equal(await search(true), true);
     assert.equal((await request(`/api/songs/${song.id}`)).status, 200);
     assert.equal((await request(`/api/songs/${song.id}/pdf`)).status, 200);
 

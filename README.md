@@ -4,8 +4,8 @@ Application web responsive pour consulter une bibliothèque de chants, préparer
 
 ## Fonctionnalités
 
-- Interface SGDF responsive, avec catalogue en cartes, guide **Comment préparer une messe**, page **Geste**, horaires des églises et administration.
-- Recherche accent-insensible, filtres par catégorie et fiches détaillées avec paroles, partition PDF et lien audio.
+- Interface SGDF responsive, avec catalogue en cartes, guide **Comment préparer une messe**, page **Geste et prière universelle**, horaires des églises et administration.
+- Recherche accent-insensible par titre et auteur, avec option pour inclure les paroles, filtres par catégorie et fiches détaillées avec paroles, partition PDF et lien audio.
 - Accès directs Audio/PDF/Paroles depuis la préparation, la bibliothèque et le récapitulatif; les ressources absentes sont signalées sans lien actif.
 - Préparations partagées par URL : création, enregistrement à chaque étape, réouverture, modification, suppression et gestion des conflits de révision.
 - Calendrier liturgique général français avec saisons, cycles, fêtes et solennités calculables. Les propres locaux inconnus restent signalés comme incertains.

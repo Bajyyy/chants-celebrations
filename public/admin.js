@@ -26,7 +26,7 @@ export function createAdminPage(app, api, showSiteLogin) {
             <h2>Connexion administrateur</h2>
             <label>Mot de passe<div class="password-field"><input type="password" id="admin-password" autocomplete="current-password" aria-describedby="login-error" required><button type="button" class="icon-button" data-password-toggle="admin-password" aria-label="Afficher le mot de passe" aria-pressed="false" title="Afficher le mot de passe">${icon('eye')}</button></div></label>
             <p id="login-error" class="muted" role="alert"></p>
-            <div class="toolbar"><button type="submit">${icon('admin')} Se connecter</button></div>
+            <div class="toolbar"><button type="submit"><img class="icon login-key" src="/assets/access/cle.svg" alt=""> Se connecter</button></div>
           </form>
         </div>
       </section>`;

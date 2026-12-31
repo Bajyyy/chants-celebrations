@@ -49,7 +49,7 @@ export async function showChurches(app, api) {
         <h2>${icon('churches')} ${escapeHtml(church.name)}</h2>
         <dl>
           <dt>Adresse</dt><dd>${escapeHtml(church.street)}<br>${escapeHtml(church.city)}</dd>
-          <dt>Messe le dimanche</dt><dd>${church.sunday.map(escapeHtml).join(' · ')}</dd>
+          <dt>Messe du dimanche</dt><dd>${church.sunday.map(escapeHtml).join(' · ')}</dd>
           <dt>Contact paroissial</dt><dd>${escapeHtml(church.contact.name)}<br>
             <a href="tel:${church.contact.phone.replaceAll(' ', '')}">${escapeHtml(church.contact.phone)}</a><br>
             <a href="mailto:${escapeHtml(church.contact.email)}">${escapeHtml(church.contact.email)}</a></dd>

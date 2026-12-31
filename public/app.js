@@ -5,12 +5,13 @@ import { resourceActionMarkup, resourceLinksMarkup, safeHttpUrl, songLyricsMarku
 import { liturgicalTagsMarkup } from './song-tags.js';
 import { confirmAction, escapeHtml, formatFrenchDate, icon, toast } from './ui.js';
 import { showChurches, showPreparationGuide } from './info-pages.js';
+import { bindMassDate, massDateMarkup } from './mass-date.js';
 
 const app = document.querySelector('#app');
 const nav = document.querySelector('#nav');
 const navScrim = document.querySelector('#nav-scrim');
 let timezone = 'Europe/Paris';
-let libraryFilters = { q: '', category: '' };
+let libraryFilters = { q: '', category: '', includeLyrics: false };
 let sessionRequests = new AbortController();
 
 const state = {
@@ -68,7 +69,7 @@ function showSiteLogin() {
   state.celebrationId = null;
   state.selectionTitle = '';
   state.titleIsCustom = false;
-  libraryFilters = { q: '', category: '' };
+  libraryFilters = { q: '', category: '', includeLyrics: false };
   document.body.classList.add('site-locked');
   nav.classList.remove('open');
   navScrim.classList.remove('show');
@@ -80,7 +81,7 @@ function showSiteLogin() {
         <img class="access-group" src="/assets/access/logo-groupe-blanc.svg" alt="Scouts et Guides de France – Mérovée et Carolus, Noisy-le-Grand">
       </header>
       <div class="access-stage">
-        <img class="access-sheet" src="/assets/access/feuille-de-chant-lowres.png" alt="">
+        <img class="access-sheet" src="/assets/access/feuille-de-chant.webp" width="1000" height="1137" fetchpriority="high" alt="">
         <form id="site-login-form" class="access-panel">
           <h1 id="site-login-title">Connecte toi</h1>
           <label class="visually-hidden" for="site-password">Mot de passe du site</label>
@@ -101,18 +102,26 @@ function showSiteLogin() {
   const passwordInput = form.elements.password;
   const coded = form.querySelector('.templar-password');
   const codedText = coded.querySelector('span');
+  const caret = document.createElement('span');
+  caret.className = 'templar-caret';
+  const templarText = value => Array.from(value, character => {
+    const letter = character.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase();
+    return /^[A-Z]$/.test(letter) ? letter : '•';
+  }).join('');
   const syncCode = () => {
-    codedText.textContent = passwordInput.type === 'password'
-      ? Array.from(passwordInput.value, character => {
-        const letter = character.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase();
-        return /^[A-Z]$/.test(letter) ? letter : '•';
-      }).join('')
-      : '';
-    coded.scrollLeft = coded.scrollWidth;
+    const { type, value, selectionEnd } = passwordInput;
+    if (type !== 'password' || !value) {
+      codedText.replaceChildren();
+      return;
+    }
+    codedText.replaceChildren(templarText(value.slice(0, selectionEnd)), caret, templarText(value.slice(selectionEnd)));
+    const position = caret.getBoundingClientRect().left - coded.getBoundingClientRect().left;
+    if (position < 0) coded.scrollLeft += position;
+    else if (position >= coded.clientWidth - 1) coded.scrollLeft += position - coded.clientWidth + 2;
   };
   document.fonts.load('12px TemplierBastax', 'ABC').then(fonts => {
     if (!fonts.length) return;
-    for (const event of ['input', 'change', 'focus']) passwordInput.addEventListener(event, syncCode);
+    for (const event of ['input', 'change', 'focus', 'keyup', 'click', 'select']) passwordInput.addEventListener(event, syncCode);
     syncCode();
   }).catch(() => {});
   form.addEventListener('submit', async event => {
@@ -278,9 +287,6 @@ async function preparePage(name, preserveState = false) {
     state.selectionTitle = state.selectionTitle || '';
     return preparePage(name, true);
   }
-  const principal = state.categories.filter(c => c.kind === 'principal');
-  const bonus = state.categories.filter(c => c.kind === 'bonus')
-    .sort((a, b) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }));
   const readingsUrl = aelfReadingsUrl(state.date);
   const incompatibilities = summarizeIncompatibilities(state.categories, state.context);
   app.innerHTML = `${preparationFieldsMarkup()}
@@ -299,10 +305,10 @@ async function preparePage(name, preserveState = false) {
     </section>
     <div id="save-conflict"></div>
     <section aria-labelledby="principal-heading"><div class="section-heading"><h2 id="principal-heading">Chants requis</h2></div>
-      <div id="principal-sections" class="category-stack">${principal.map(categoryCard).join('')}</div>
+      <div id="principal-sections" class="category-stack"></div>
     </section>
     <section aria-labelledby="bonus-heading"><div class="section-heading"><h2 id="bonus-heading">Chants facultatifs</h2></div>
-      <div id="bonus-sections" class="category-stack">${bonus.map(categoryCard).join('')}</div>
+      <div id="bonus-sections" class="category-stack"></div>
     </section>
     <section aria-labelledby="summary-heading"><div class="section-heading"><h2 id="summary-heading">Récapitulatif</h2><span class="muted">Réorganisez les chants si nécessaire</span></div>
       <div id="summary"></div>
@@ -324,18 +330,19 @@ function preparationFieldsMarkup() {
   return `
     <div class="page-heading"><h1>Accueil</h1><p class="page-intro">Choisissez une date, puis composez la célébration avec les chants disponibles.</p></div>
     <div class="form-row prep-fields">
-      <label>Date de messe<input id="mass-date" type="date" value="${escapeHtml(state.date)}"></label>
-      <label>Titre de la préparation<input id="mass-title" value="${escapeHtml(title)}" maxlength="200"></label>
+      ${massDateMarkup(state.date)}
+      <label>Titre de la préparation<input id="mass-title" value="${escapeHtml(title)}" maxlength="200" placeholder="Titre automatique, modifiable ensuite"></label>
     </div>`;
 }
 
 function bindPreparationFields() {
   const titleInput = document.querySelector('#mass-title');
-  document.querySelector('#mass-date').addEventListener('change', async event => {
+  bindMassDate(async date => {
+    if (date === state.date) return;
     const currentTitle = titleInput.value.trim();
     state.titleIsCustom = Boolean(currentTitle && state.titleIsCustom);
     state.selectionTitle = state.titleIsCustom ? currentTitle : '';
-    state.date = event.target.value;
+    state.date = date;
     state.celebrationId = null;
     await preparePage(state.preparationId ? `prepare/${state.preparationId}` : 'prepare', true);
   });
@@ -356,7 +363,6 @@ function songLabelsMarkup(song) {
 }
 
 function categoryCard(category) {
-  const songs = category.decision?.incompatible ? [] : category.songs.filter(song => !song.decision.incompatible);
   const selected = state.selection.filter(item => item.category_id === category.id);
   const required = Boolean(category.required);
   const omitted = Boolean(category.decision?.incompatible);
@@ -375,10 +381,41 @@ function categoryCard(category) {
     ? `<p class="${categoryStatus === 'incompatible' || categoryStatus === 'discouraged' ? 'warning' : 'notice'} category-note">${escapeHtml(ruleNoticeText)}</p>`
     : '';
   const multiple = category.id === 'chants-scouts';
+  if (omitted) {
+    return `<section class="card category-card category-omitted" data-category="${escapeHtml(category.id)}" aria-disabled="true">
+      <div class="category-header"><span class="category-name">${escapeHtml(displayName)}</span><span class="category-status incompatible">${statusText}</span></div>
+    </section>`;
+  }
+  return `<section class="card category-card" data-category="${escapeHtml(category.id)}">
+    <details>
+      <summary><span class="category-name">${escapeHtml(displayName)}</span><span class="category-status ${categoryStatus}">${statusText}</span></summary>
+      <div class="category-content"></div>
+    </details>
+    ${ruleNotice}
+    ${selected.length ? `<div class="category-selected">
+      <div>${selected.map(item => {
+        const selectedSong = category.songs.find(song => song.id === item.song_id);
+        return selectedSong
+          ? `<div class="selected-song">
+              <div class="selected-song-heading"><a class="song-title" href="#song/${encodeURIComponent(item.song_id)}">${escapeHtml(selectedSong.title)}</a>${songUsageMarkup(selectedSong)}</div>
+              ${resourceLinksMarkup(selectedSong, true)}
+            </div>`
+          : '<span class="muted">Le chant choisi n’est plus disponible dans la bibliothèque.</span>';
+      }).join('')}</div>
+      <div class="toolbar">${multiple ? '' : `<button class="secondary" type="button" data-edit-selection="${escapeHtml(category.id)}">${icon('edit')} Modifier</button>`}<button class="danger" type="button" data-remove-category="${escapeHtml(category.id)}">${icon('trash')} Retirer</button></div>
+    </div>` : ''}
+  </section>`;
+}
+
+function renderCategorySongs(content, category) {
+  const songs = category.songs.filter(song => !song.decision.incompatible);
+  const selected = state.selection.filter(item => item.category_id === category.id);
+  const multiple = category.id === 'chants-scouts';
   const hasPsalmForDay = category.id === 'psaume' && songs.some(song => song.psalm_for_day);
-  const songCards = songs.length ? songs.map(song => {
-    const entryId = state.selection.find(item => item.category_id === 'chant-entree')?.song_id;
-    const entrySong = state.songsById.get(entryId);
+  const entryId = state.selection.find(item => item.category_id === 'chant-entree')?.song_id;
+  const entrySong = state.songsById.get(entryId);
+  content.classList.toggle('song-grid', songs.length > 0);
+  content.innerHTML = songs.map(song => {
     const alreadyEntry = category.id === 'envoi' && entrySong &&
       (song.id === entrySong.id || (entrySong.source_identity && song.source_identity === entrySong.source_identity));
     const selectedHere = selected.some(item => item.song_id === song.id);
@@ -398,31 +435,7 @@ function categoryCard(category) {
         <button type="button" class="${selectedHere ? 'secondary' : ''}" data-song="${escapeHtml(song.id)}" data-category="${escapeHtml(category.id)}" ${alreadyEntry || (selectedHere && !multiple) ? 'disabled' : ''}>${buttonText}</button>
       </div>
     </article>`;
-  }).join('') : '<p class="empty">Pas de chants disponibles.</p>';
-  if (omitted) {
-    return `<section class="card category-card category-omitted" data-category="${escapeHtml(category.id)}" aria-disabled="true">
-      <div class="category-header"><span class="category-name">${escapeHtml(displayName)}</span><span class="category-status incompatible">${statusText}</span></div>
-    </section>`;
-  }
-  return `<section class="card category-card" data-category="${escapeHtml(category.id)}">
-    <details>
-      <summary><span class="category-name">${escapeHtml(displayName)}</span><span class="category-status ${categoryStatus}">${statusText}</span></summary>
-      <div class="category-content${songs.length ? ' song-grid' : ''}">${songCards}</div>
-    </details>
-    ${ruleNotice}
-    ${selected.length ? `<div class="category-selected">
-      <div>${selected.map(item => {
-        const selectedSong = category.songs.find(song => song.id === item.song_id);
-        return selectedSong
-          ? `<div class="selected-song">
-              <div class="selected-song-heading"><a class="song-title" href="#song/${encodeURIComponent(item.song_id)}">${escapeHtml(selectedSong.title)}</a>${songUsageMarkup(selectedSong)}</div>
-              ${resourceLinksMarkup(selectedSong, true)}
-            </div>`
-          : '<span class="muted">Le chant choisi n’est plus disponible dans la bibliothèque.</span>';
-      }).join('')}</div>
-      <div class="toolbar">${multiple ? '' : `<button class="secondary" type="button" data-edit-selection="${escapeHtml(category.id)}">${icon('edit')} Modifier</button>`}<button class="danger" type="button" data-remove-category="${escapeHtml(category.id)}">${icon('trash')} Retirer</button></div>
-    </div>` : ''}
-  </section>`;
+  }).join('') || '<p class="empty">Pas de chants disponibles.</p>';
 }
 
 function renderCategorySections() {
@@ -430,31 +443,19 @@ function renderCategorySections() {
     const section = document.querySelector(kind === 'principal' ? '#principal-sections' : '#bonus-sections');
     const categories = state.categories.filter(category => category.kind === kind);
     section.innerHTML = categories.map(categoryCard).join('') || '<p class="empty">Aucune catégorie disponible.</p>';
-  }
-  document.querySelectorAll('[data-song][data-category]').forEach(button => button.addEventListener('click', () => {
-    const songId = button.dataset.song;
-    const categoryId = button.dataset.category;
-    const selectedSong = state.songsById.get(songId);
-    const entryId = state.selection.find(item => item.category_id === 'chant-entree')?.song_id;
-    const entrySong = state.songsById.get(entryId);
-    if (categoryId === 'envoi' && entrySong && selectedSong &&
-        (entrySong.id === selectedSong.id ||
-          (entrySong.source_identity && entrySong.source_identity === selectedSong.source_identity))) return;
-    if (categoryId === 'chants-scouts') {
-      const existing = state.selection.findIndex(item => item.category_id === categoryId && item.song_id === songId);
-      if (existing >= 0) state.selection.splice(existing, 1);
-      else state.selection.push({ song_id: songId, category_id: categoryId });
-      renderCategorySections();
-      renderSummary();
-      return;
+    section.onclick = event => {
+      const button = event.target.closest('[data-song][data-category]');
+      if (button) selectCategorySong(button.dataset.song, button.dataset.category);
+    };
+    for (const details of section.querySelectorAll('details')) {
+      details.addEventListener('toggle', () => {
+        const content = details.querySelector('.category-content');
+        if (!details.isConnected || !details.open || content.firstElementChild) return;
+        const category = categories.find(item => item.id === details.parentElement.dataset.category);
+        renderCategorySongs(content, category);
+      });
     }
-    const existing = state.selection.findIndex(item => item.category_id === categoryId);
-    const item = { song_id: songId, category_id: categoryId };
-    if (existing >= 0) state.selection[existing] = item;
-    else state.selection.push(item);
-    renderCategorySections();
-    renderSummary();
-  }));
+  }
   document.querySelectorAll('[data-edit-selection]').forEach(button => button.addEventListener('click', () => {
     const details = button.closest('.category-card').querySelector('details');
     const summary = details.querySelector('summary');
@@ -467,6 +468,24 @@ function renderCategorySections() {
     renderCategorySections();
     renderSummary();
   }));
+}
+
+function selectCategorySong(songId, categoryId) {
+  const selectedSong = state.songsById.get(songId);
+  const entryId = state.selection.find(item => item.category_id === 'chant-entree')?.song_id;
+  const entrySong = state.songsById.get(entryId);
+  if (categoryId === 'envoi' && entrySong && selectedSong &&
+      (entrySong.id === selectedSong.id ||
+        (entrySong.source_identity && entrySong.source_identity === selectedSong.source_identity))) return;
+  const multiple = categoryId === 'chants-scouts';
+  const existing = state.selection.findIndex(item =>
+    item.category_id === categoryId && (!multiple || item.song_id === songId));
+  const item = { song_id: songId, category_id: categoryId };
+  if (existing < 0) state.selection.push(item);
+  else if (multiple) state.selection.splice(existing, 1);
+  else state.selection[existing] = item;
+  renderCategorySections();
+  renderSummary();
 }
 
 function renderSummary() {
@@ -680,7 +699,10 @@ async function libraryPage() {
     <div class="page-heading"><h1>Catalogue de chants</h1><p class="page-intro">Recherchez un chant par titre ou auteur.</p></div>
     <section class="card" aria-label="Recherche et filtres">
       <div class="form-row">
-        <label>Recherche<input id="search" type="search" value="${escapeHtml(libraryFilters.q)}" placeholder="Titre ou auteur"></label>
+        <div class="catalog-search">
+          <label>Recherche<input id="search" type="search" value="${escapeHtml(libraryFilters.q)}" placeholder="Titre ou auteur" maxlength="200"></label>
+          <label class="catalog-lyrics-filter"><input id="include-lyrics" type="checkbox" ${libraryFilters.includeLyrics ? 'checked' : ''}> Rechercher aussi dans les paroles</label>
+        </div>
         <label>Catégorie<select id="category-filter"><option value="">Toutes les catégories</option>
           <optgroup label="Requis">${categories.filter(c => c.kind === 'principal').map(c => `<option value="${escapeHtml(c.id)}" ${c.id === libraryFilters.category ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}</optgroup>
           <optgroup label="Facultatif">${categories.filter(c => c.kind === 'bonus').map(c => `<option value="${escapeHtml(c.id)}" ${c.id === libraryFilters.category ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}</optgroup>
@@ -694,12 +716,15 @@ async function libraryPage() {
   const refresh = async () => {
     libraryFilters = {
       q: document.querySelector('#search').value,
-      category: document.querySelector('#category-filter').value
+      category: document.querySelector('#category-filter').value,
+      includeLyrics: document.querySelector('#include-lyrics').checked
     };
     const requestId = ++requestNumber;
     document.querySelector('#library-count').textContent = 'Recherche…';
     try {
-      const songs = await api(`/api/songs?q=${encodeURIComponent(libraryFilters.q)}&category=${encodeURIComponent(libraryFilters.category)}`);
+      const { q, category, includeLyrics } = libraryFilters;
+      const params = new URLSearchParams({ q, category, include_lyrics: String(includeLyrics) });
+      const songs = await api(`/api/songs?${params}`);
       if (requestId !== requestNumber || !document.querySelector('#library-results')) return;
       const node = document.querySelector('#library-results');
       document.querySelector('#library-count').textContent = `${songs.length} ${songs.length === 1 ? 'chant trouvé' : 'chants trouvés'}`;
@@ -712,7 +737,8 @@ async function libraryPage() {
       const optionalSongs = songs.filter(song => song.category_kind !== 'principal')
         .sort((a, b) => a.category_name.localeCompare(b.category_name, 'fr', { sensitivity: 'base' }) ||
           a.title.localeCompare(b.title, 'fr', { sensitivity: 'base' }));
-      const renderGroup = (title, items) => items.length ? `<section class="library-group"><h2>${title}</h2><div class="song-grid">${items.map(song => `<article class="song-card">
+      const categoryName = categories.find(item => item.id === category)?.name;
+      const renderGroup = (title, items) => items.length ? `<section class="library-group"><h2>${escapeHtml(categoryName ? `${title} - ${categoryName}` : title)}</h2><div class="song-grid">${items.map(song => `<article class="song-card">
         <div class="song-main">
           <a class="song-title" href="#song/${encodeURIComponent(song.id)}">${escapeHtml(song.title)}</a>
           <div class="song-byline">${escapeHtml(song.category_name)}${song.author ? ` · ${escapeHtml(song.author)}` : ''}${song.psalm_occasion ? ` · ${escapeHtml(song.psalm_occasion)}` : ''}</div>
@@ -729,6 +755,7 @@ async function libraryPage() {
   };
   document.querySelector('#search').addEventListener('input', refresh);
   document.querySelector('#category-filter').addEventListener('change', refresh);
+  document.querySelector('#include-lyrics').addEventListener('change', refresh);
   await refresh();
 }
 
@@ -862,12 +889,18 @@ async function savedPage() {
 }
 
 function gestePage() {
-  app.innerHTML = `<div class="page-heading"><h1>Geste</h1></div>
-    <div class="grid guide-grid">
-      <section class="card empty-content"><h2>Qu’est-ce qu’un geste ?</h2></section>
-      <section class="card empty-content"><h2>Comment le préparer ?</h2></section>
-      <section class="card empty-content"><h2>Exemples et gestes précédents</h2></section>
-    </div>`;
+  // Renseigner ici les textes et exemples lorsqu’ils sont prêts.
+  const sections = [
+    { title: 'Qu’est-ce qu’un geste ?', description: '', items: [['Comment le préparer ?', ''], ['Exemples et gestes précédents', '']] },
+    { title: 'Qu’est-ce qu’une prière universelle ?', description: '', items: [['Comment la préparer ?', ''], ['Exemples de prières universelles', '']] }
+  ];
+  app.innerHTML = `<div class="page-heading"><h1>Geste et prière universelle</h1></div>
+    ${sections.map((section, index) => `<section class="geste-section" aria-labelledby="geste-section-${index}">
+      <article class="card"><h2 id="geste-section-${index}">${escapeHtml(section.title)}</h2><p class="guide-text">${escapeHtml(section.description || 'Texte à venir.')}</p></article>
+      ${section.items.map(([label, content]) => `<details class="card info-disclosure">
+        <summary>${escapeHtml(label)}</summary><p class="guide-text">${escapeHtml(content || 'Contenu à venir.')}</p>
+      </details>`).join('')}
+    </section>`).join('')}`;
 }
 
 const adminPage = createAdminPage(app, api, showSiteLogin);

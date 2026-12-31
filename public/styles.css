@@ -157,6 +157,24 @@ button:disabled, .button[aria-disabled="true"] { opacity: .58; cursor: not-allow
 .icon-button:hover { background: #dcecf4; }
 .icon-button .icon { width: 19px; height: 19px; }
 .prep-fields { margin: 0; padding: 15px 17px; border: 1px solid var(--line); border-radius: 15px; background: var(--paper); box-shadow: 0 4px 16px #18352d08; }
+.prep-fields > *, .mass-date-controls input { min-width: 0; }
+.mass-date-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+.mass-date-controls input { flex: 1 1 100%; }
+.mass-date-error { color: var(--red); }
+.mass-date-error:empty { display: none; }
+.mass-calendar { padding: 18px; width: min(94vw, 390px); }
+.mass-calendar h2 { margin: 0 0 12px; }
+.calendar-navigation { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
+.calendar-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; text-align: center; margin-bottom: 12px; }
+#calendar-dates { display: contents; }
+.calendar-days button { min-width: 0; padding: 2px; min-height: 36px; }
+.calendar-days [aria-pressed="true"] { color: white; background: var(--navy); }
+.catalog-lyrics-filter { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.catalog-lyrics-filter input { width: 18px; min-height: 18px; margin: 0; accent-color: var(--navy); }
+.geste-section { display: grid; gap: 12px; }
+.geste-section h2 { margin-top: 0; }
+.guide-text { white-space: pre-wrap; }
+.login-key { filter: brightness(0) invert(1); }
 .password-field { display: flex; align-items: center; gap: 7px; }
 .password-field input { min-width: 0; flex: 1; }
 .password-field .icon-button { flex: 0 0 42px; }
@@ -647,7 +665,7 @@ button.danger:hover, .button.danger:hover { background: var(--red); }
   --access-field-width: clamp(172px, 12.1vw, 232px);
   min-height: 100svh;
   overflow: clip;
-  background: var(--navy) url('/assets/access/messe-fond.jpg') center / cover no-repeat;
+  background: var(--navy) url('/assets/access/messe-fond.webp') center / cover no-repeat;
 }
 .access-header {
   position: relative;
@@ -714,7 +732,7 @@ button.danger:hover, .button.danger:hover { background: var(--red); }
 .access-password-entry:has(.templar-password span:not(:empty)) input[type="password"] {
   color: transparent;
   -webkit-text-fill-color: transparent;
-  caret-color: var(--navy);
+  caret-color: transparent;
 }
 .templar-password {
   z-index: 1;
@@ -726,11 +744,13 @@ button.danger:hover, .button.danger:hover { background: var(--red); }
   white-space: pre;
   color: var(--navy);
 }
-.templar-password span {
+.templar-password > span {
   display: block;
   width: max-content;
   font: clamp(7px, 4.9cqi - 1.6px, 12px) / 20px TemplierBastax, monospace;
 }
+.templar-caret { display: inline-block; height: 1.4em; vertical-align: -.35em; }
+.access-password-entry:focus-within .templar-caret { border-inline-start: 1px solid var(--navy); margin-inline-end: -1px; }
 .access-panel .icon-button { background: transparent; padding: 2px; min-width: 0; width: 100%; }
 .access-panel .icon-button .icon { width: 36px; max-width: 100%; height: 36px; }
 .access-panel button[type="submit"] {
@@ -758,4 +778,7 @@ button.danger:hover, .button.danger:hover { background: var(--red); }
   .access-password-entry { --access-field-inset: 10px; }
   .access-panel input { min-height: 56px; font-size: 16px; }
   .access-panel button[type="submit"] { min-height: 52px; }
+}
+@media (max-width: 680px) and (orientation: portrait) {
+  .access-page { background-image: url('/assets/access/messe-fond-mobile.webp'); }
 }
