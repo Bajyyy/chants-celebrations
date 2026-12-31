@@ -157,35 +157,50 @@ button:disabled, .button[aria-disabled="true"] { opacity: .58; cursor: not-allow
 .icon-button:hover { background: #dcecf4; }
 .icon-button .icon { width: 19px; height: 19px; }
 .prep-fields { margin: 0; padding: 15px 17px; border: 1px solid var(--line); border-radius: 15px; background: var(--paper); box-shadow: 0 4px 16px #18352d08; }
-.prep-fields > *, .mass-date-controls { min-width: 0; }
-.mass-date-controls { margin: 0; padding: 0; border: 0; }
-.mass-date-controls legend { margin-bottom: 6px; padding: 0; color: var(--navy-deep); font-size: .91rem; font-weight: 650; }
+.prep-fields > * { min-width: 0; }
+.mass-date-controls { display: grid; gap: 6px; }
 .mass-date-field {
-  display: grid; grid-template-columns: minmax(0, 3ch) auto minmax(0, 3.5ch) auto minmax(0, 6ch) 1fr 44px;
-  align-items: center; padding-inline-start: 7px; border: 1px solid #cbd4ce; border-radius: 10px;
-  background: var(--paper); color: var(--navy-deep); font-variant-numeric: tabular-nums;
+  display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: center;
+  border: 1px solid #cbd4ce; border-radius: 10px; background: var(--paper);
 }
 .mass-date-field input {
-  min-width: 0; padding: 0; border: 0; border-radius: 4px; text-align: center;
-  background: transparent; font-size: 1rem;
+  min-width: 0; border: 0; border-radius: 9px 0 0 9px;
+  background: transparent; font-size: 1rem; font-variant-numeric: tabular-nums;
 }
 .mass-date-field input::placeholder { color: var(--muted); opacity: 1; }
 .mass-date-field:has(input[aria-invalid="true"]) { border-color: var(--red); }
 .mass-date-field input:focus-visible { outline-offset: -2px; }
 .mass-date-field #open-mass-calendar {
-  grid-column: -2; width: 44px; min-height: 44px; border: 0; background: transparent;
+  width: 44px; min-height: 44px; border: 0; background: transparent;
 }
 .mass-date-field #open-mass-calendar:hover { background: #dcecf4; }
 .mass-date-field #open-mass-calendar .icon { width: 22px; height: 22px; }
-.mass-date-apply { margin-top: 8px; }
 .mass-date-error { color: var(--red); }
 .mass-date-error:empty { display: none; }
-.mass-calendar { padding: 18px; width: min(94vw, 390px); }
-.mass-calendar h2 { margin: 0 0 12px; }
-.calendar-navigation { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
-.calendar-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; text-align: center; margin-bottom: 12px; }
+.app-dialog.mass-calendar {
+  box-sizing: border-box; width: min(calc(100vw - 24px), 312px); padding: 14px;
+  border: 1px solid var(--navy); border-radius: 16px; background: var(--paper);
+}
+.calendar-header, .calendar-navigation { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.calendar-header { padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.calendar-header h2 { font-size: 1.1rem; }
+.calendar-navigation { padding: 9px 0; color: var(--navy-deep); font-weight: 700; }
+.calendar-header button, .calendar-navigation button {
+  width: 34px; min-width: 34px; min-height: 34px; padding: 0; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--paper); font-size: 1.25rem;
+}
+.calendar-header button:hover, .calendar-navigation button:hover { color: var(--navy); background: #eaf4f9; }
+.calendar-days {
+  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); align-items: center; justify-items: center;
+  gap: 4px; text-align: center;
+}
+.calendar-days > span { color: var(--muted); font-size: .85rem; font-weight: 700; }
 #calendar-dates { display: contents; }
-.calendar-days button { min-width: 0; padding: 2px; min-height: 36px; }
+.calendar-days button {
+  width: min(100%, 34px); min-width: 0; min-height: 34px; padding: 0; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--paper); color: var(--navy-deep); font-size: .9rem;
+}
+.calendar-days button:hover { border-color: var(--navy); background: #eaf4f9; color: var(--navy); }
 .calendar-days [aria-pressed="true"] { color: white; background: var(--navy); }
 .catalog-lyrics-filter { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
 .catalog-lyrics-filter input { width: 18px; min-height: 18px; margin: 0; accent-color: var(--navy); }
