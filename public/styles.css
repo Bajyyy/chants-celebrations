@@ -549,7 +549,7 @@ h1, h2, h3, h4, .brand-copy, .song-title, .category-name { font-family: Raleway,
 .sidebar-collapsed .nav-lock-btn span { display: none; }
 #replay-tour { margin-bottom: 4px; color: var(--navy-deep); text-align: left; }
 .sidebar-collapsed #replay-tour { justify-content: center; }
-.tour-covered, .tour-demo [hidden] { display: none; }
+.tour-covered, .tour-demo[hidden], .tour-demo [hidden] { display: none; }
 .tour-active .nav { transition: none; }
 .tour-dialog {
   position: fixed; inset: 0; width: 100%; height: 100%;
@@ -592,6 +592,11 @@ h1, h2, h3, h4, .brand-copy, .song-title, .category-name { font-family: Raleway,
   .sidebar-collapsed #replay-tour { justify-content: start; }
   #replay-tour span { display: inline; }
   .tour-active .nav-scrim { display: none; }
+  body .nav.open.tour-menu { width: min(52vw, 190px); padding-inline: 8px; }
+  .tour-menu a { gap: 7px; line-height: 1.2; }
+  .tour-demo [data-tour-song-list] .category-content { gap: 6px; padding: 8px; }
+  .tour-demo [data-tour-song-list] .song-card { padding: 8px; gap: 6px; }
+  .tour-demo [data-tour-song-list] .song-card:nth-child(n + 3) { display: none; }
   .tour-demo-summary .summary-list { gap: 5px; }
   .tour-demo-summary .summary-item { grid-template-columns: auto minmax(0, 1fr) auto; gap: 5px; }
   .tour-demo-summary .summary-actions { grid-column: auto; }

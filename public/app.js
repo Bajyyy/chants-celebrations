@@ -11,7 +11,14 @@ import { createSiteTour } from './site-tour.js';
 const app = document.querySelector('#app');
 const nav = document.querySelector('#nav');
 const navScrim = document.querySelector('#nav-scrim');
-const tour = createSiteTour({ app, nav, api });
+const publicPages = {
+  library: libraryPage,
+  saved: savedPage,
+  pedagogy: container => showPreparationGuide(container, api),
+  geste: gestePage,
+  churches: container => showChurches(container, api)
+};
+const tour = createSiteTour({ app, nav, api, renderPage: (name, container) => publicPages[name](container) });
 let timezone = 'Europe/Paris';
 let libraryFilters = { q: '', category: '', includeLyrics: false };
 let sessionRequests = new AbortController();
@@ -229,12 +236,8 @@ async function route(name) {
       await preparePage(name);
       if (!resourceId && siteAuthenticated && app.dataset.page === 'prepare') tour.offer();
     }
-    else if (routeName === 'library') await libraryPage();
+    else if (Object.hasOwn(publicPages, routeName)) await publicPages[routeName](app);
     else if (routeName === 'song' && resourceId) await songDetail(resourceId, resourceSection);
-    else if (routeName === 'saved') await savedPage();
-    else if (routeName === 'pedagogy') await showPreparationGuide(app, api);
-    else if (routeName === 'churches') await showChurches(app, api);
-    else if (routeName === 'geste') gestePage();
     else if (routeName === 'admin') await adminPage();
     else await preparePage('prepare');
   } catch (error) {
@@ -741,41 +744,47 @@ async function exportPreparation() {
   }
 }
 
-async function libraryPage() {
+async function libraryPage(container) {
   const categories = await api('/api/categories');
-  app.innerHTML = `
+  let filters = container === app ? libraryFilters : { q: '', category: '', includeLyrics: false };
+  container.innerHTML = `
     <div class="page-heading"><h1>Catalogue de chants</h1><p class="page-intro">Recherchez un chant par titre ou auteur.</p></div>
     <section class="card" aria-label="Recherche et filtres">
       <div class="form-row">
         <div class="catalog-search">
-          <label>Recherche<input id="search" type="search" value="${escapeHtml(libraryFilters.q)}" placeholder="Titre ou auteur" maxlength="200"></label>
-          <label class="catalog-lyrics-filter"><input id="include-lyrics" type="checkbox" ${libraryFilters.includeLyrics ? 'checked' : ''}> Rechercher aussi dans les paroles</label>
+          <label>Recherche<input id="search" type="search" value="${escapeHtml(filters.q)}" placeholder="Titre ou auteur" maxlength="200"></label>
+          <label class="catalog-lyrics-filter"><input id="include-lyrics" type="checkbox" ${filters.includeLyrics ? 'checked' : ''}> Rechercher aussi dans les paroles</label>
         </div>
         <label>Catégorie<select id="category-filter"><option value="">Toutes les catégories</option>
-          <optgroup label="Requis">${categories.filter(c => c.kind === 'principal').map(c => `<option value="${escapeHtml(c.id)}" ${c.id === libraryFilters.category ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}</optgroup>
-          <optgroup label="Facultatif">${categories.filter(c => c.kind === 'bonus').map(c => `<option value="${escapeHtml(c.id)}" ${c.id === libraryFilters.category ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}</optgroup>
+          <optgroup label="Requis">${categories.filter(c => c.kind === 'principal').map(c => `<option value="${escapeHtml(c.id)}" ${c.id === filters.category ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}</optgroup>
+          <optgroup label="Facultatif">${categories.filter(c => c.kind === 'bonus').map(c => `<option value="${escapeHtml(c.id)}" ${c.id === filters.category ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}</optgroup>
         </select></label>
       </div>
     </section>
     <p id="library-count" class="result-count" aria-live="polite"></p>
     <div id="library-results" class="library-list"></div>
   `;
+  const search = container.querySelector('#search');
+  const categoryFilter = container.querySelector('#category-filter');
+  const lyricsFilter = container.querySelector('#include-lyrics');
+  const count = container.querySelector('#library-count');
+  const node = container.querySelector('#library-results');
   let requestNumber = 0;
   const refresh = async () => {
-    libraryFilters = {
-      q: document.querySelector('#search').value,
-      category: document.querySelector('#category-filter').value,
-      includeLyrics: document.querySelector('#include-lyrics').checked
+    filters = {
+      q: search.value,
+      category: categoryFilter.value,
+      includeLyrics: lyricsFilter.checked
     };
+    if (container === app) libraryFilters = filters;
     const requestId = ++requestNumber;
-    document.querySelector('#library-count').textContent = 'Recherche…';
+    count.textContent = 'Recherche…';
     try {
-      const { q, category, includeLyrics } = libraryFilters;
+      const { q, category, includeLyrics } = filters;
       const params = new URLSearchParams({ q, category, include_lyrics: String(includeLyrics) });
       const songs = await api(`/api/songs?${params}`);
-      if (requestId !== requestNumber || !document.querySelector('#library-results')) return;
-      const node = document.querySelector('#library-results');
-      document.querySelector('#library-count').textContent = `${songs.length} ${songs.length === 1 ? 'chant trouvé' : 'chants trouvés'}`;
+      if (requestId !== requestNumber || !container.contains(node)) return;
+      count.textContent = `${songs.length} ${songs.length === 1 ? 'chant trouvé' : 'chants trouvés'}`;
       if (!songs.length) {
         node.innerHTML = '<div class="empty">Aucun chant ne correspond à ces critères.</div>';
         return;
@@ -796,14 +805,14 @@ async function libraryPage() {
       </article>`).join('')}</div></section>` : '';
       node.innerHTML = `${renderGroup('Requis', requiredSongs)}${renderGroup('Facultatif', optionalSongs)}`;
     } catch (error) {
-      if (requestId !== requestNumber || !document.querySelector('#library-results')) return;
-      document.querySelector('#library-count').textContent = '';
-      document.querySelector('#library-results').innerHTML = `<div class="warning">${escapeHtml(error.data?.error || 'La recherche est momentanément indisponible.')}</div>`;
+      if (requestId !== requestNumber || !container.contains(node)) return;
+      count.textContent = '';
+      node.innerHTML = `<div class="warning">${escapeHtml(error.data?.error || 'La recherche est momentanément indisponible.')}</div>`;
     }
   };
-  document.querySelector('#search').addEventListener('input', refresh);
-  document.querySelector('#category-filter').addEventListener('change', refresh);
-  document.querySelector('#include-lyrics').addEventListener('change', refresh);
+  search.addEventListener('input', refresh);
+  categoryFilter.addEventListener('change', refresh);
+  lyricsFilter.addEventListener('change', refresh);
   await refresh();
 }
 
@@ -882,10 +891,10 @@ async function openResourceModal(songId, type) {
   }
 }
 
-async function savedPage() {
+async function savedPage(container) {
   const rows = await api('/api/preparations');
   let tab = 'current';
-  app.innerHTML = `
+  container.innerHTML = `
     <div class="page-heading"><h1>Préparations enregistrées</h1><p class="page-intro">Retrouvez les préparations communes et partagez leur lien.</p></div>
     <div class="tabs" role="tablist" aria-label="Filtrer les préparations">
       <button id="saved-tab-current" data-tab="current" class="active" role="tab" aria-controls="saved-list" aria-selected="true">En cours (${rows.filter(row => row.section === 'current').length})</button>
@@ -895,7 +904,7 @@ async function savedPage() {
   `;
   function render() {
     const filtered = rows.filter(row => row.section === tab);
-    const list = document.querySelector('#saved-list');
+    const list = container.querySelector('#saved-list');
     list.setAttribute('aria-labelledby', `saved-tab-${tab}`);
     list.innerHTML = filtered.length ? filtered.map(row => `<article class="saved-row">
       <div class="saved-info"><h2>${escapeHtml(row.title)}</h2><p><span>Date de la messe</span><time datetime="${escapeHtml(row.mass_date)}">${escapeHtml(formatFrenchDate(row.mass_date))}</time></p></div>
@@ -906,7 +915,7 @@ async function savedPage() {
         <button class="danger" data-delete="${escapeHtml(row.id)}">${icon('trash')} Supprimer</button>
       </div>
     </article>`).join('') : '<p class="empty">Aucune préparation dans cette catégorie.</p>';
-    document.querySelectorAll('[data-copy]').forEach(button => button.addEventListener('click', async () => {
+    list.querySelectorAll('[data-copy]').forEach(button => button.addEventListener('click', async () => {
       const url = `${location.origin}/#prepare/${button.dataset.copy}`;
       try {
         await navigator.clipboard.writeText(url);
@@ -915,18 +924,19 @@ async function savedPage() {
         toast(`Copie impossible. Vous pouvez partager cette adresse : ${url}`);
       }
     }));
-    document.querySelectorAll('[data-delete]').forEach(button => button.addEventListener('click', async () => {
+    list.querySelectorAll('[data-delete]').forEach(button => button.addEventListener('click', async () => {
       if (!await confirmAction('Supprimer définitivement cette préparation partagée ?', { title: 'Supprimer la préparation', confirmLabel: 'Supprimer', destructive: true })) return;
       try {
         await api(`/api/preparations/${button.dataset.delete}`, { method:'DELETE' });
         toast('Préparation supprimée.');
-        await savedPage();
+        await savedPage(container);
       } catch (error) { toast(error.data?.error || 'Suppression impossible.'); }
     }));
   }
-  document.querySelectorAll('[data-tab]').forEach(button => button.addEventListener('click', () => {
+  const tabs = container.querySelectorAll('[data-tab]');
+  tabs.forEach(button => button.addEventListener('click', () => {
     tab = button.dataset.tab;
-    document.querySelectorAll('[data-tab]').forEach(b => {
+    tabs.forEach(b => {
       const active = b === button;
       b.classList.toggle('active', active);
       b.setAttribute('aria-selected', String(active));
@@ -936,13 +946,13 @@ async function savedPage() {
   render();
 }
 
-function gestePage() {
+function gestePage(container) {
   // Renseigner ici les textes et exemples lorsqu’ils sont prêts.
   const sections = [
     { title: 'Qu’est-ce qu’un geste ?', description: '', items: [['Comment le préparer ?', ''], ['Exemples et gestes précédents', '']] },
     { title: 'Qu’est-ce qu’une prière universelle ?', description: '', items: [['Comment la préparer ?', ''], ['Exemples de prières universelles', '']] }
   ];
-  app.innerHTML = `<div class="page-heading"><h1>Geste et Prière Universelle</h1></div>
+  container.innerHTML = `<div class="page-heading"><h1>Geste et Prière Universelle</h1></div>
     ${sections.map((section, index) => `<section class="geste-section" aria-labelledby="geste-section-${index}">
       <header class="geste-intro"><h2 id="geste-section-${index}">${escapeHtml(section.title)}</h2><p class="guide-text">${escapeHtml(section.description || 'Texte à venir.')}</p></header>
       ${section.items.map(([label, content]) => `<details class="card info-disclosure">

@@ -8,13 +8,13 @@ const preparationSteps = [
   ['title', 'Modifier le titre', 'Le titre se remplit automatiquement. Vous pouvez le modifier. Il servira aussi à nommer le fichier ZIP.'],
   ['context', 'Le temps liturgique', 'Retrouvez ici le temps liturgique du jour, les chants à privilégier ou à éviter et le lien vers les textes du jour.'],
   ['songs', 'Choisir les chants', 'Ouvrez une catégorie pour choisir un chant. Les icônes donnent accès à la vidéo, à la partition et aux paroles quand elles sont disponibles.'],
-  ['summary', 'Un dernier coup d’œil', 'Changez l’ordre des chants dans le récapitulatif et voyez quels chants requis restent à choisir.'],
+  ['summary', 'Un dernier coup d’œil', 'Le chant d’entrée est sélectionné. Dans le récapitulatif, vous pouvez changer l’ordre des chants et voir ceux qui restent à choisir.'],
   ['actions', 'Enregistrer ou exporter', 'Enregistrez pour reprendre plus tard, ou téléchargez le ZIP avec les partitions et les paroles disponibles.']
 ];
 
 const menuSteps = [
   ['#library', 'Catalogue de chants', 'Retrouvez tous les chants. La recherche se fait par titre ou par auteur et peut aussi inclure les paroles.'],
-  ['#saved', 'Préparations enregistrées', 'Retrouvez les préparations déjà enregistrées pour les consulter ou reprendre votre travail.'],
+  ['#saved', 'Préparations enregistrées', 'Retrouvez les préparations déjà enregistrées pour les consulter, reprendre votre travail ou les partager.'],
   ['#pedagogy', 'Comment préparer une messe', 'Consultez les repères sur les temps liturgiques et le déroulé de la messe.'],
   ['#geste', 'Geste et Prière Universelle', 'Retrouvez des repères pour préparer un geste ou une prière universelle.'],
   ['#churches', 'Églises de Noisy et Gournay', 'Retrouvez les horaires des messes du dimanche, les adresses et les contacts des églises du secteur.']
@@ -34,7 +34,12 @@ function demoMarkup(evaluation) {
     return { label, song };
   });
   const entrance = examples[0].song;
+  const entrySongs = categories.find(item => item.id === 'chant-entree')?.songs
+    .filter(song => !song.decision.incompatible).slice(0, 3) || [];
+  const cards = entrySongs.length ? entrySongs : [{ title: 'Exemple de chant d’entrée' }, { title: 'Autre chant d’entrée' }];
   const icons = [['audio', 'Audio'], ['pdf', 'Partition'], ['lyrics', 'Paroles']];
+  const resources = `<div class="resource-links compact">${icons.map(([name, label]) =>
+    `<span class="resource-link">${icon(name)}<span>${label}</span></span>`).join('')}</div>`;
   const orientations = (key, label) => context[key]?.length ?
     `<p><strong>${label}</strong> ${context[key].map(escapeHtml).join(', ')}.</p>` : '';
   return `
@@ -56,16 +61,21 @@ function demoMarkup(evaluation) {
     <section>
       <div class="section-heading"><h2>Chants requis</h2></div>
       <section class="card category-card" data-tour-demo="songs">
-        <div class="category-header"><span class="category-name">Chant d’entrée</span><span class="category-status">Requis</span></div>
-        <div class="category-content" data-tour-song-list>
-          <article class="song-card preparation-song">
-            <div class="song-main"><span class="song-title">${escapeHtml(entrance?.title || 'Exemple de chant d’entrée')}</span>
-              ${entrance?.author ? `<div class="song-byline">${escapeHtml(entrance.author)}</div>` : ''}</div>
-            <div class="toolbar"><div class="resource-links compact">${icons.map(([name, label]) =>
-              `<span class="resource-link">${icon(name)}<span>${label}</span></span>`).join('')}</div>
-              <button type="button" class="tour-demo-choice">Choisir</button>
-            </div>
-          </article>
+        <details data-tour-song-list>
+          <summary><span class="category-name">Chant d’entrée</span><span class="category-status">Requis</span></summary>
+          <div class="category-content song-grid">${cards.map(song => `<article class="song-card preparation-song">
+            <div class="song-main"><span class="song-title">${escapeHtml(song.title)}</span>
+              ${song.author ? `<div class="song-byline">${escapeHtml(song.author)}</div>` : ''}</div>
+            <div class="toolbar">${resources}<button type="button">Choisir</button></div>
+          </article>`).join('')}</div>
+        </details>
+        <div class="category-selected" data-tour-selected hidden>
+          <div class="selected-song"><div class="selected-song-heading">
+            <span class="song-title">${escapeHtml(entrance?.title || 'Exemple de chant d’entrée')}</span>
+            <span class="category-status selected">Sélectionné</span>
+          </div>${resources}</div>
+          <div class="toolbar"><button type="button" class="secondary">${icon('edit')} Modifier</button>
+            <button type="button" class="danger">${icon('trash')} Retirer</button></div>
         </div>
       </section>
     </section>
@@ -84,7 +94,7 @@ function demoMarkup(evaluation) {
     </div>`;
 }
 
-export function createSiteTour({ app, nav, api }) {
+export function createSiteTour({ app, nav, api, renderPage }) {
   const dialog = document.querySelector('#site-tour');
   const panel = dialog.querySelector('.tour-panel');
   const spotlight = dialog.querySelector('.tour-spotlight');
@@ -97,6 +107,8 @@ export function createSiteTour({ app, nav, api }) {
   let phase = 'welcome';
   let index = 0;
   let demo;
+  let preview;
+  let previewRequest = 0;
   let anchor;
   let originalScroll;
   let previousFocus;
@@ -167,12 +179,16 @@ export function createSiteTour({ app, nav, api }) {
   function close() {
     if (!dialog.open) return;
     opening++;
+    previewRequest++;
     dialog.close();
     cancelAnimationFrame(layoutFrame);
     window.removeEventListener('resize', scheduleLayout);
     window.removeEventListener('scroll', scheduleLayout, true);
     demo?.remove();
     demo = undefined;
+    preview?.remove();
+    preview = undefined;
+    nav.classList.remove('tour-menu');
     anchor = undefined;
     app.classList.remove('tour-covered');
     document.body.classList.remove('tour-active');
@@ -187,6 +203,33 @@ export function createSiteTour({ app, nav, api }) {
     close();
   }
 
+  async function showMenuPreview(target, heading) {
+    const request = ++previewRequest;
+    const page = document.createElement('main');
+    page.className = 'tour-preview';
+    page.dataset.page = target.slice(1);
+    page.inert = true;
+    page.innerHTML = `<div class="page-heading"><h1>${escapeHtml(heading)}</h1></div>`;
+    preview?.remove();
+    preview = page;
+    app.after(page);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    const content = document.createElement('div');
+    try {
+      await renderPage(page.dataset.page, content);
+      if (request !== previewRequest) return;
+      for (const element of content.querySelectorAll('[id]')) element.id = `tour-preview-${element.id}`;
+      page.replaceChildren(...content.childNodes);
+    } catch {
+      if (request !== previewRequest) return;
+      const notice = document.createElement('p');
+      notice.className = 'warning';
+      notice.textContent = 'Cette page est momentanément indisponible.';
+      page.append(notice);
+    }
+    scheduleLayout();
+  }
+
   function renderStep() {
     const steps = phase === 'menu' ? menuSteps : preparationSteps;
     const [target, heading, text] = steps[index];
@@ -195,15 +238,21 @@ export function createSiteTour({ app, nav, api }) {
     progress.hidden = false;
     progress.textContent = phase === 'menu' ? `Menu · ${index + 1} sur ${steps.length}` : `Étape ${index + 1} sur ${steps.length}`;
     nav.classList.toggle('open', phase === 'menu');
+    nav.classList.toggle('tour-menu', phase === 'menu');
+    demo.hidden = phase === 'menu';
     if (phase === 'menu') {
       anchor = nav.querySelector(`a[href="${target}"]`);
+      showMenuPreview(target, heading);
     } else {
+      previewRequest++;
+      preview?.remove();
+      preview = undefined;
       demo.querySelector('[data-tour-demo="date"] input').value = index ? '20/09/2026' : '';
       demo.querySelector('[data-tour-demo="date"] input').placeholder = 'JJ/MM/AAAA';
       demo.querySelector('[data-tour-demo="title"] input').value = index ? 'Messe du 20 septembre 2026' : '';
       demo.querySelector('[data-tour-demo="context"]').hidden = index < 2;
-      demo.querySelector('[data-tour-song-list]').hidden = index < 3;
-      demo.querySelector('.tour-demo-choice').textContent = index < 4 ? 'Choisir' : 'Sélectionné';
+      demo.querySelector('[data-tour-song-list]').open = target === 'songs';
+      demo.querySelector('[data-tour-selected]').hidden = index < 4;
       demo.querySelector('[data-tour-demo="summary"]').hidden = index < 4;
       anchor = demo.querySelector(`[data-tour-demo="${target}"]`);
     }
@@ -219,12 +268,12 @@ export function createSiteTour({ app, nav, api }) {
     }, true);
     if (index < steps.length - 1) action('Suivant', () => { index++; renderStep(); });
     else {
-      if (phase === 'preparation') action('Voir le menu', () => {
+      if (phase === 'preparation') action('Continuer en découvrant les autres onglets', () => {
         phase = 'menu';
         index = 0;
         renderStep();
-      }, true);
-      action('Terminer le tuto', finish);
+      });
+      action('Terminer le tuto', finish, phase === 'preparation');
     }
     anchor.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
     title.focus({ preventScroll: true });
