@@ -388,6 +388,15 @@ button:disabled, .button[aria-disabled="true"] { opacity: .58; cursor: not-allow
 .admin-section { margin-top: 0; }
 .admin-section[hidden] { display: none !important; }
 .admin-form { margin: 16px 0; }
+.partition-upload { min-width: 0; padding: 4px; background: #f5f9fc; }
+.partition-upload::file-selector-button {
+  min-height: 36px; margin-inline-end: 10px; padding: 6px 12px;
+  border: 1px solid var(--navy); border-radius: 7px;
+  background: var(--navy); color: white; font: inherit; font-weight: 700; cursor: pointer;
+}
+.partition-upload::file-selector-button:hover {
+  border-color: var(--scout-blue); background: var(--scout-blue);
+}
 .admin-song-search { max-width: 500px; }
 .admin-login-page { display: grid; gap: 24px; }
 .admin-login-wrap { display: grid; gap: 12px; width: min(100%, 460px); margin: 0 auto; }

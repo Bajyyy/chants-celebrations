@@ -73,7 +73,7 @@ export function createAdminPage(app, api, showSiteLogin) {
           </div>
           <div class="partition-field">
             <p id="current-pdf" hidden></p>
-            <label><span id="pdf-label">Partition PDF (obligatoire)</span><input name="pdf" type="file" accept="application/pdf,.pdf" required></label>
+            <label><span id="pdf-label">Partition PDF (obligatoire)</span><input class="partition-upload" name="pdf" type="file" accept="application/pdf,.pdf" required></label>
           </div>
           <label>Paroles<textarea name="lyrics"></textarea></label>
           <label>Source des paroles<input name="lyrics_source_url" type="url" maxlength="2048"></label>
